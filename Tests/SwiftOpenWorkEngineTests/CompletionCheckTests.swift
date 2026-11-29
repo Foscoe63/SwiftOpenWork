@@ -57,3 +57,24 @@ final class CompletionCheckTests: XCTestCase {
         XCTAssertNil(CompletionCheck.problem(log: none, request: "explain", finalText: "Ghost.swift:3"), "no workspace, nothing to check against")
     }
 }
+
+final class SkillFilesTests: XCTestCase {
+    func testListsAndReadsFilesButNeverLeavesTheFolder() throws {
+        let root = NSTemporaryDirectory() + "sk-\(UUID().uuidString)"
+        let folder = root + "/demo"
+        try FileManager.default.createDirectory(atPath: folder + "/references", withIntermediateDirectories: true)
+        try "SKILL".write(toFile: folder + "/SKILL.md", atomically: true, encoding: .utf8)
+        try "REF".write(toFile: folder + "/references/a.md", atomically: true, encoding: .utf8)
+        try "SECRET".write(toFile: root + "/secret.txt", atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(atPath: folder + "/link.txt", withDestinationPath: root + "/secret.txt")
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        XCTAssertTrue(SkillFiles.list(in: folder).contains("references/a.md"))
+        XCTAssertFalse(SkillFiles.list(in: folder).contains("SKILL.md"))
+        XCTAssertEqual(try SkillFiles.read("references/a.md", in: folder), "REF")
+        XCTAssertThrowsError(try SkillFiles.read("../secret.txt", in: folder))
+        XCTAssertThrowsError(try SkillFiles.read("link.txt", in: folder), "a symlink out of the folder is refused")
+        XCTAssertEqual(SkillFiles.frontMatterValue("allowed-tools", in: "---\nname: x\nallowed-tools: Read Bash\n---\nbody"), "Read Bash")
+        XCTAssertFalse(SkillFiles.warnings(name: "Bad_Name", folderName: "demo", description: "", body: "").isEmpty)
+        XCTAssertTrue(SkillFiles.warnings(name: "demo", folderName: "demo", description: "d", body: "b").isEmpty)
+    }
+}

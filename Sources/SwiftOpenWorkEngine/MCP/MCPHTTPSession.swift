@@ -149,9 +149,24 @@ public actor MCPHTTPSession {
     private func requestOnce(_ method: String, params: [String: Any], timeout: TimeInterval) async throws -> [String: Any] {
         if !initialized { try await initialize() }
         let id = takeId()
-        let (data, http) = try await post(
-            ["jsonrpc": "2.0", "id": id, "method": method, "params": params], timeout: timeout
-        )
+        let data: Data, http: HTTPURLResponse
+        do {
+            (data, http) = try await post(
+                ["jsonrpc": "2.0", "id": id, "method": method, "params": params], timeout: timeout
+            )
+        } catch {
+            // A request we gave up on (timed out, or the turn was cancelled) is cancelled at the server too,
+            // so it stops working on it. Best effort: the notification itself may not get through.
+            let gaveUp = error is CancellationError || (error as? URLError)?.code == .timedOut || (error as? URLError)?.code == .cancelled
+            if gaveUp {
+                let reason = error is CancellationError || (error as? URLError)?.code == .cancelled ? "cancelled by the user" : "timed out"
+                _ = try? await post([
+                    "jsonrpc": "2.0", "method": "notifications/cancelled",
+                    "params": ["requestId": id, "reason": reason],
+                ], timeout: 5)
+            }
+            throw error
+        }
         let message = try Self.extractResponse(data: data, contentType: http.value(forHTTPHeaderField: "Content-Type"), id: id)
         if let error = message["error"] as? [String: Any] {
             throw MCPHTTPError.rpc("MCP Error from '\(config.name)': \(error["message"] as? String ?? "\(error)")")

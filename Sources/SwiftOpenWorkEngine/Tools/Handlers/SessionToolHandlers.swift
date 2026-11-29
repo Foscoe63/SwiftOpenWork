@@ -224,10 +224,38 @@ extension ToolExecutionEngine {
                 durationMs: (CFAbsoluteTimeGetCurrent() - startTime) * 1000
             )
         }
+        let folder = SkillFiles.folder(of: skill)
+        // `file`: one document that ships beside SKILL.md (a reference, a script, a template).
+        if let file = (dict["file"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !file.isEmpty {
+            func fail(_ message: String) -> ToolExecutionResult {
+                ToolExecutionResult(success: false, output: "", error: message, durationMs: (CFAbsoluteTimeGetCurrent() - startTime) * 1000)
+            }
+            guard let folder else { return fail("Skill '\(skill.name)' is a single file and has no other files.") }
+            do {
+                let text = try SkillFiles.read(file, in: folder)
+                return ToolExecutionResult(success: true, output: text, durationMs: (CFAbsoluteTimeGetCurrent() - startTime) * 1000)
+            } catch SkillFiles.ReadError.outside {
+                return fail("That file is outside the skill's folder.")
+            } catch SkillFiles.ReadError.missing(let files) {
+                return fail("No file '\(file)' in this skill. Files: \(files.isEmpty ? "none" : files.joined(separator: ", ")).")
+            } catch SkillFiles.ReadError.tooLarge(let size) {
+                return fail("File is \(size / 1024) KB; skill files are limited to \(SkillFiles.maxFileBytes / 1024) KB.")
+            } catch {
+                return fail("That file could not be read as text.")
+            }
+        }
         let body = skill.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        var footer = ""
+        if let folder {
+            let raw = skill.filePath.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
+            footer = SkillFiles.footer(
+                files: SkillFiles.list(in: folder), skillName: skill.name,
+                allowedTools: SkillFiles.frontMatterValue("allowed-tools", in: raw)
+            )
+        }
         return ToolExecutionResult(
             success: true,
-            output: "# Skill: \(skill.name)\n\n" + (body.isEmpty ? skill.description : body),
+            output: "# Skill: \(skill.name)\n\n" + (body.isEmpty ? skill.description : body) + footer,
             durationMs: (CFAbsoluteTimeGetCurrent() - startTime) * 1000
         )
     }
