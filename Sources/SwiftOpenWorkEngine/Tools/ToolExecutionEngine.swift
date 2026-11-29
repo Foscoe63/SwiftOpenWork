@@ -152,6 +152,24 @@ public final class ToolExecutionEngine: @unchecked Sendable {
         callId: String? = nil
     ) async -> ToolExecutionResult {
         AppLog.verbose(.tools, "call \(toolName) args=\(AppLog.truncated(argumentsJson))")
+        // Execution scope and argument validation, before any rule, hook or handler. A call to a
+        // tool that was not offered with this request, or with arguments the schema rejects, is
+        // answered with an error the model can fix; nothing runs.
+        if let scope = AgentRunContext.current?.scope {
+            let promoted = await MCPPromotedToolRegistry.shared.lookup(toolName) != nil
+            if let refusal = scope.refusal(toolName: toolName, promoted: promoted) {
+                AuditLog.shared.toolCall(sessionId: AgentRunContext.current?.sessionId, tool: toolName, argumentsJson: argumentsJson,
+                                         decision: .deniedByRule, success: false, note: "outside the request's tool scope")
+                return Self.failure(refusal, CFAbsoluteTimeGetCurrent())
+            }
+            if !promoted {
+                let parsed = (try? JSONSerialization.jsonObject(with: Data(argumentsJson.utf8))) as? [String: Any] ?? [:]
+                let canonical = ToolCallRepair.canonicalName(toolName)
+                if let invalid = scope.argumentError(toolName: toolName, arguments: ToolCallRepair.normalizeArguments(tool: canonical, parsed)) {
+                    return Self.failure(invalid, CFAbsoluteTimeGetCurrent())
+                }
+            }
+        }
         // Standing rules and hooks are enforced here, at the one place every tool call passes —
         // sub-agents, calls started early in parallel and Shortcuts runs included — so none of
         // them can be a way around a rule.

@@ -521,7 +521,8 @@ public enum SubAgentExecutor {
                 messages.append(ChatMessage(role: .assistant, content: text, toolCalls: pending, thinkingBlocks: thinking.snapshot()))
                 let frame = AgentRunContext.Frame(
                     provider: provider, model: model, depth: depth, sessionId: parentSession,
-                    reasoningEffort: reasoningEffort
+                    reasoningEffort: reasoningEffort,
+                    scope: ToolExecutionScope(tools: tools)
                 )
                 // The leading run of offered read-only calls starts together, as the lead's do.
                 // Each still passes every check below in order; only its execution comes from here.
