@@ -92,4 +92,41 @@ final class MCPInputTests: XCTestCase {
         XCTAssertTrue(out.contains("\"name\": \"Ada\""), out)
         XCTAssertTrue(out.hasSuffix("True"), "the client declared the elicitation capability: \(out)")
     }
+
+    // What the sampling card's buttons call: "Allow once" -> resolveSample(allowed: true), "Deny" -> allowed: false.
+    @MainActor private func sample() -> MCPInput.SamplingRequest {
+        MCPInput.parseSampling(["messages": [["role": "user", "content": ["type": "text", "text": "Write a haiku"]]], "maxTokens": 50])!
+    }
+
+    @MainActor private func decide(allowed: Bool) async -> Bool {
+        let asked = Task { @MainActor in await MCPInputBroker.shared.confirmSample(server: "askme", request: sample()) }
+        for _ in 0..<200 {
+            if let request = MCPInputBroker.shared.pending.first {
+                MCPInputBroker.shared.resolveSample(id: request.id, allowed: allowed)
+                break
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return await asked.value
+    }
+
+    @MainActor func testAllowOnceApprovesASamplingRequest() async {
+        let allowed = await decide(allowed: true)
+        XCTAssertTrue(allowed)
+        XCTAssertTrue(MCPInputBroker.shared.pending.isEmpty)
+    }
+
+    @MainActor func testDenyRefusesASamplingRequest() async {
+        let allowed = await decide(allowed: false)
+        XCTAssertFalse(allowed)
+        XCTAssertTrue(MCPInputBroker.shared.pending.isEmpty)
+    }
+
+    @MainActor func testStoppingARunDeclinesAPendingSamplingRequest() async {
+        let asked = Task { @MainActor in await MCPInputBroker.shared.confirmSample(server: "askme", request: sample()) }
+        for _ in 0..<200 where MCPInputBroker.shared.pending.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+        MCPInputBroker.shared.cancelAll()
+        let allowed = await asked.value
+        XCTAssertFalse(allowed)
+    }
 }
