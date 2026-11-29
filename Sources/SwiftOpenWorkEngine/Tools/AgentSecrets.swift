@@ -64,4 +64,42 @@ public enum AgentSecrets {
         }
         return out
     }
+
+    // MARK: - References in connector configuration
+
+    /// `${secret:NAME}` (or `${vault:NAME}`) in a connector's header or environment value stands for a saved
+    /// secret, so the configuration only names a token and the token stays in the Keychain.
+    static let referencePattern = #"\$\{(?:secret|vault):([A-Z][A-Z0-9_]{1,63})\}"#
+
+    public static func references(in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: referencePattern) else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        var seen: [String] = []
+        for match in regex.matches(in: text, range: range) {
+            if let r = Range(match.range(at: 1), in: text), !seen.contains(String(text[r])) { seen.append(String(text[r])) }
+        }
+        return seen
+    }
+
+    /// `text` with each saved reference replaced by its value. A name that is not saved is left as typed
+    /// (so the failure is visible and nothing is silently blanked).
+    public static func expand(_ text: String) -> String { expand(text, lookup: { value(for: $0) }) }
+
+    static func expand(_ text: String, lookup: (String) -> String?) -> String {
+        var out = text
+        for name in references(in: text) {
+            guard let v = lookup(name) else { continue }
+            for form in ["${secret:\(name)}", "${vault:\(name)}"] { out = out.replacingOccurrences(of: form, with: v) }
+        }
+        return out
+    }
+
+    public static func expand(_ map: [String: String]) -> [String: String] { map.mapValues { expand($0) } }
+
+    /// Names a connector refers to that are not saved.
+    public static func missing(in map: [String: String]) -> [String] {
+        var out: [String] = []
+        for v in map.values { for n in references(in: v) where !has(n) && !out.contains(n) { out.append(n) } }
+        return out.sorted()
+    }
 }

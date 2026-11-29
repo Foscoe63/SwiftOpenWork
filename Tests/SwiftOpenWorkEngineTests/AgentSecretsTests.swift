@@ -20,4 +20,14 @@ final class AgentSecretsTests: XCTestCase {
     func testShortValuesAreNotRedacted() {
         XCTAssertEqual(AgentSecrets.redact("pin 1234 ok", secrets: [(name: "PIN", value: "1234")]), "pin 1234 ok")
     }
+
+    func testReferencesAreFoundOnceAndIgnoreOtherText() {
+        XCTAssertEqual(AgentSecrets.references(in: "Bearer ${secret:GH_TOKEN} ${vault:GH_TOKEN} ${secret:other} $GH_TOKEN"), ["GH_TOKEN"])
+    }
+
+    func testAReferenceBecomesItsValueAndAnUnsavedOneIsLeftAsTyped() {
+        let saved = ["GH_TOKEN": "s3cret-value"]
+        XCTAssertEqual(AgentSecrets.expand("Bearer ${secret:GH_TOKEN}", lookup: { saved[$0] }), "Bearer s3cret-value")
+        XCTAssertEqual(AgentSecrets.expand("x ${vault:GH_TOKEN} ${secret:NOPE_X}", lookup: { saved[$0] }), "x s3cret-value ${secret:NOPE_X}")
+    }
 }

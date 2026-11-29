@@ -365,6 +365,8 @@ extension SettingsView {
             // MARK: - PROJECT SKILLS SECTION
             projectSkillsCard
 
+            CredentialsVaultCard()
+
             // MARK: - MODEL CONTEXT PROTOCOL (MCP) SERVERS SECTION
             SettingsCard(
                 title: "Model Context Protocol (MCP) Servers (\(appState.settings.mcpServers.count))",
