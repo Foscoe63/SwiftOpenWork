@@ -41,6 +41,9 @@ final class ScriptStub: URLProtocol, @unchecked Sendable {
 final class MemoryOAuthStore: MCPOAuthStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var records: [String: MCPOAuthRecord] = [:]
+    private var clients: [String: MCPOAuthClient] = [:]
+    func readClient(_ id: String) -> MCPOAuthClient? { lock.withLock { clients[id] } }
+    func writeClient(_ id: String, _ client: MCPOAuthClient?) { lock.withLock { clients[id] = client } }
     func read(_ id: String) -> MCPOAuthRecord? { lock.withLock { records[id] } }
     func write(_ id: String, _ record: MCPOAuthRecord?) { lock.withLock { records[id] = record } }
 }
@@ -259,5 +262,107 @@ final class MCPOAuthAndLegacyHTTPTests: XCTestCase {
         
         XCTAssertNotNil((((initialize?["params"] as? [String: Any])?["capabilities"]) as? [String: Any])?["elicitation"], "the app now declares it can ask")
         await http.stop()
+    }
+
+    // MARK: - Hardening
+
+    func testResourceURLIsCanonical() {
+        XCTAssertEqual(MCPOAuth.canonicalResource("HTTPS://Example.COM:443/mcp/?a=1#frag"), "https://example.com/mcp")
+        XCTAssertEqual(MCPOAuth.canonicalResource("http://127.0.0.1:4701/mcp"), "http://127.0.0.1:4701/mcp")
+        XCTAssertEqual(MCPOAuth.canonicalResource("https://example.com/"), "https://example.com")
+        XCTAssertNil(MCPOAuth.canonicalResource("ftp://example.com/mcp"))
+    }
+
+    func testOAuthRequestsDoNotFollowRedirects() {
+        XCTAssertTrue(MCPOAuth.noRedirectSession().delegate is NoRedirectDelegate)
+    }
+
+    func testIssuerComparisonAndScopeMerge() {
+        XCTAssertTrue(MCPOAuth.sameIssuer("https://auth.example/", "HTTPS://auth.example"))
+        XCTAssertFalse(MCPOAuth.sameIssuer("https://auth.example", "https://evil.example"))
+        XCTAssertEqual(MCPOAuth.mergedScopes(["read"], ["read", "write"]), ["read", "write"])
+    }
+
+    func testLoopbackReadsTheIssuer() {
+        XCTAssertEqual(OAuthLoopback.parse("GET /callback?code=a&state=b&iss=https%3A%2F%2Fauth.example HTTP/1.1\r\n\r\n")?.iss, "https://auth.example")
+    }
+
+    func testAStepUpRequestIsRememberedForTheNextSignIn() async {
+        ScriptStub.reset()
+        ScriptStub.head = { _, _ in (403, "application/json") }
+        let config = MCPServerConfig(id: "o6", name: "o", transportType: .httpSse, url: "https://s.example/mcp")
+        let store = MemoryOAuthStore()
+        var record = signedInRecord(config, expiresIn: 3600); record.scope = "read"
+        store.write("o6", record)
+        let oauth = MCPOAuth(store: store, session: session(config))
+        await oauth.noteRequiredScope(config, "write admin")
+        XCTAssertEqual(store.read("o6")?.wantedScope, "read write admin")
+    }
+
+    /// Runs a whole sign-in against stubbed servers, answering the browser step with `callback(redirect, state)`.
+    private func runSignIn(
+        metadata: [String: Any], store: MemoryOAuthStore, callbackQuery: @escaping @Sendable (String) -> String
+    ) async throws {
+        ScriptStub.reset()
+        let meta = (try? JSONSerialization.data(withJSONObject: metadata)) ?? Data()
+        ScriptStub.head = { request, _ in
+            let url = request.url!.absoluteString
+            if url == "https://s.example/mcp" { return (401, "application/json") }
+            return (200, "application/json")
+        }
+        ScriptStub.stream = { request, _, send in
+            let url = request.url!.absoluteString
+            if url.contains("oauth-protected-resource") { send(Data(#"{"authorization_servers":["https://auth.example"]}"#.utf8)) }
+            else if url.contains("oauth-authorization-server") { send(meta) }
+            else if url == "https://auth.example/register" { send(Data(#"{"client_id":"registered"}"#.utf8)) }
+            else if url == "https://auth.example/token" { send(Data(#"{"access_token":"tok","refresh_token":"r","expires_in":3600}"#.utf8)) }
+        }
+        let config = MCPServerConfig(id: "o7", name: "o", transportType: .httpSse, url: "https://s.example/mcp")
+        let oauth = MCPOAuth(store: store, session: session(config))
+        try await oauth.signIn(config, timeout: 10) { authURL in
+            let items = URLComponents(url: authURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let redirect = items.first { $0.name == "redirect_uri" }?.value ?? ""
+            let state = items.first { $0.name == "state" }?.value ?? ""
+            guard let url = URL(string: redirect + "?" + callbackQuery(state)) else { return false }
+            Task.detached { _ = try? await URLSession(configuration: .ephemeral).data(from: url) }
+            return true
+        }
+    }
+
+    func testSignInRefusesAResponseFromAnotherIssuer() async {
+        let meta: [String: Any] = ["issuer": "https://auth.example", "authorization_endpoint": "https://auth.example/authorize",
+                                   "token_endpoint": "https://auth.example/token", "registration_endpoint": "https://auth.example/register"]
+        let store = MemoryOAuthStore()
+        do {
+            try await runSignIn(metadata: meta, store: store) { "code=c&state=\($0)&iss=https%3A%2F%2Fevil.example" }
+            XCTFail("a response from another issuer must be refused")
+        } catch MCPOAuthError.issuerMismatch {
+            XCTAssertNil(store.read("o7"))
+        } catch { XCTFail("\(error)") }
+    }
+
+    func testSignInRequiresIssuerWhenTheServerSaysItAlwaysSendsOne() async {
+        let meta: [String: Any] = ["issuer": "https://auth.example", "authorization_endpoint": "https://auth.example/authorize",
+                                   "token_endpoint": "https://auth.example/token", "registration_endpoint": "https://auth.example/register",
+                                   "authorization_response_iss_parameter_supported": true]
+        do {
+            try await runSignIn(metadata: meta, store: MemoryOAuthStore()) { "code=c&state=\($0)" }
+            XCTFail("a missing issuer must be refused")
+        } catch MCPOAuthError.issuerMismatch {
+        } catch { XCTFail("\(error)") }
+    }
+
+    func testSignInSucceedsAndKeepsTheRegisteredClientForNextTime() async throws {
+        let meta: [String: Any] = ["issuer": "https://auth.example", "authorization_endpoint": "https://auth.example/authorize",
+                                   "token_endpoint": "https://auth.example/token", "registration_endpoint": "https://auth.example/register"]
+        let store = MemoryOAuthStore()
+        try await runSignIn(metadata: meta, store: store) { "code=c&state=\($0)&iss=https%3A%2F%2Fauth.example" }
+        XCTAssertEqual(store.read("o7")?.access, "tok")
+        XCTAssertEqual(store.readClient("o7")?.clientId, "registered")
+        XCTAssertTrue(ScriptStub.seen.contains { $0.url == "https://auth.example/register" })
+        // Signed out, then in again: the same client is reused, nothing is registered a second time.
+        store.write("o7", nil)
+        try await runSignIn(metadata: meta, store: store) { "code=c&state=\($0)&iss=https%3A%2F%2Fauth.example" }
+        XCTAssertFalse(ScriptStub.seen.contains { $0.url == "https://auth.example/register" }, "the saved client was reused")
     }
 }

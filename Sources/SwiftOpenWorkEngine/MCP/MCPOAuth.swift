@@ -22,11 +22,27 @@ public struct MCPOAuthRecord: Codable, Equatable, Sendable {
     public var scope: String
     /// Where to revoke the grant on sign-out (RFC 7009); absent when the server has none.
     public var revocationEndpoint: String?
+    /// Scopes this connector needs, including ones a server later asked for with `insufficient_scope`; the next sign-in requests all of them.
+    public var wantedScope: String?
+}
+
+/// The app's identity at one authorization server, kept across sign-outs so it is not registered again each time.
+public struct MCPOAuthClient: Codable, Equatable, Sendable {
+    public var issuer: String
+    public var clientId: String
+    public var clientSecret: String
 }
 
 public protocol MCPOAuthStoring: Sendable {
     func read(_ connectorId: String) -> MCPOAuthRecord?
     func write(_ connectorId: String, _ record: MCPOAuthRecord?)
+    func readClient(_ connectorId: String) -> MCPOAuthClient?
+    func writeClient(_ connectorId: String, _ client: MCPOAuthClient?)
+}
+
+public extension MCPOAuthStoring {
+    func readClient(_ connectorId: String) -> MCPOAuthClient? { nil }
+    func writeClient(_ connectorId: String, _ client: MCPOAuthClient?) {}
 }
 
 public struct KeychainOAuthStore: MCPOAuthStoring {
@@ -35,6 +51,18 @@ public struct KeychainOAuthStore: MCPOAuthStoring {
     public func read(_ connectorId: String) -> MCPOAuthRecord? {
         guard let text = KeychainManager.shared.getSecret(forKey: key(connectorId)), let data = text.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(MCPOAuthRecord.self, from: data)
+    }
+    public func readClient(_ connectorId: String) -> MCPOAuthClient? {
+        guard let text = KeychainManager.shared.getSecret(forKey: "mcp_oauth_client_\(connectorId)"), let data = text.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(MCPOAuthClient.self, from: data)
+    }
+    public func writeClient(_ connectorId: String, _ client: MCPOAuthClient?) {
+        let key = "mcp_oauth_client_\(connectorId)"
+        guard let client, let data = try? JSONEncoder().encode(client), let text = String(data: data, encoding: .utf8) else {
+            KeychainManager.shared.deleteSecret(forKey: key)
+            return
+        }
+        KeychainManager.shared.saveSecret(text, forKey: key)
     }
     public func write(_ connectorId: String, _ record: MCPOAuthRecord?) {
         guard let record, let data = try? JSONEncoder().encode(record), let text = String(data: data, encoding: .utf8) else {
@@ -47,7 +75,7 @@ public struct KeychainOAuthStore: MCPOAuthStoring {
 
 public enum MCPOAuthError: LocalizedError {
     case notRemote, unsafeURL, unreachable(String), notNeeded(Int), noRegistration
-    case couldNotOpenBrowser, listener(String), denied(String), timeout, cancelled, token(String)
+    case couldNotOpenBrowser, listener(String), denied(String), timeout, cancelled, token(String), issuerMismatch
 
     public var errorDescription: String? {
         switch self {
@@ -63,6 +91,7 @@ public enum MCPOAuthError: LocalizedError {
         case .timeout: return "Sign-in timed out."
         case .cancelled: return "Sign-in was cancelled."
         case .token(let why): return why
+        case .issuerMismatch: return "The sign-in response came from a different authorization server than expected, so it was ignored."
         }
     }
 }
@@ -75,9 +104,15 @@ public actor MCPOAuth {
     private var refreshing: [String: Task<MCPOAuthRecord?, Never>] = [:]
     private var cancels: [String: @Sendable () -> Void] = [:]
 
-    public init(store: MCPOAuthStoring = KeychainOAuthStore(), session: URLSession = .shared) {
+    public init(store: MCPOAuthStoring = KeychainOAuthStore(), session: URLSession = MCPOAuth.noRedirectSession()) {
         self.store = store
         self.session = session
+    }
+
+    /// OAuth traffic never follows a redirect: a server must not be able to send the app on to an address the
+    /// safety check did not see.
+    public static func noRedirectSession() -> URLSession {
+        URLSession(configuration: .ephemeral, delegate: NoRedirectDelegate(), delegateQueue: nil)
     }
 
     // MARK: - Tokens
@@ -111,7 +146,7 @@ public actor MCPOAuth {
             do {
                 let json = try await Self.tokenCall(session, old.tokenEndpoint, [
                     "grant_type": "refresh_token", "refresh_token": old.refresh, "client_id": old.clientId,
-                    "client_secret": old.clientSecret, "resource": old.resource,
+                    "client_secret": old.clientSecret, "resource": Self.canonicalResource(old.resource) ?? old.resource,
                 ])
                 let updated = Self.updated(old, with: json)
                 store.write(config.id, updated)
@@ -160,6 +195,8 @@ public actor MCPOAuth {
         guard !config.url.isEmpty, URL(string: config.url) != nil else { throw MCPOAuthError.notRemote }
         guard Self.isSafe(config.url) else { throw MCPOAuthError.unsafeURL }
         cancel(config)
+        let prior = store.read(config.id)?.wantedScope ?? ""
+        let resource = Self.canonicalResource(config.url) ?? config.url
 
         // The server says it wants a sign-in by answering 401.
         var probe = URLRequest(url: URL(string: config.url)!)
@@ -193,34 +230,55 @@ public actor MCPOAuth {
         defer { receiver.stop(); cancels[config.id] = nil }
 
         // Who this app is to the server: a client ID the person supplied, else dynamic registration.
+        // Order: one the person supplied; one already registered at this same authorization server; a client
+        // metadata document (when the server accepts one and a document URL is configured); dynamic registration.
+        let issuer = found.issuer ?? Self.origin(of: found.authorizationEndpoint)
         var client: (id: String, secret: String)?
+        var reused = false
         if let id = config.env["MCP_OAUTH_CLIENT_ID"], !id.isEmpty {
             client = (id, config.env["MCP_OAUTH_CLIENT_SECRET"] ?? "")
+        } else if let saved = store.readClient(config.id), Self.sameIssuer(saved.issuer, issuer) {
+            client = (saved.clientId, saved.clientSecret); reused = true
+        } else if found.supportsClientMetadataDocument, let document = config.env["MCP_OAUTH_CLIENT_METADATA_URL"], Self.isSafe(document), document.hasPrefix("https://") {
+            client = (document, "")
         } else if let endpoint = found.registrationEndpoint, Self.isSafe(endpoint) {
             client = await register(endpoint: endpoint, redirect: redirect)
+            if let client { store.writeClient(config.id, MCPOAuthClient(issuer: issuer, clientId: client.id, clientSecret: client.secret)) }
         }
         guard let client else { throw MCPOAuthError.noRegistration }
+        let scope = Self.mergedScopes(Self.splitScope(prior), Self.splitScope(found.scope)).joined(separator: " ")
 
         let verifier = Self.randomToken(48), state = Self.randomToken(16)
         let challengeCode = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
         guard let authURL = Self.authorizationURL(
             endpoint: found.authorizationEndpoint, clientId: client.id, redirect: redirect,
-            challenge: challengeCode, state: state, resource: config.url, scope: found.scope
+            challenge: challengeCode, state: state, resource: resource, scope: scope
         ) else { throw MCPOAuthError.unsafeURL }
         guard await open(authURL) else { throw MCPOAuthError.couldNotOpenBrowser }
 
         let callback = try await receiver.waitForCallback(timeout: timeout)
         guard callback.state == state else { throw MCPOAuthError.denied("The response did not match this sign-in. Try again.") }
-        if let error = callback.error { throw MCPOAuthError.denied(error) }
+        if let error = callback.error {
+            if reused { store.writeClient(config.id, nil) } // the server did not accept the saved client: register again next time
+            throw MCPOAuthError.denied(error)
+        }
+        // RFC 9207: the response says which authorization server sent it. A different one is refused, and so is a
+        // missing one when the server said it always sends it.
+        if let iss = callback.iss {
+            guard Self.sameIssuer(iss, issuer) else { throw MCPOAuthError.issuerMismatch }
+        } else if found.requiresIssuerParameter {
+            throw MCPOAuthError.issuerMismatch
+        }
         guard let code = callback.code else { throw MCPOAuthError.denied("No code was returned.") }
 
         let json = try await Self.tokenCall(session, found.tokenEndpoint, [
             "grant_type": "authorization_code", "code": code, "redirect_uri": redirect, "client_id": client.id,
-            "client_secret": client.secret, "code_verifier": verifier, "resource": config.url,
+            "client_secret": client.secret, "code_verifier": verifier, "resource": resource,
         ])
         let fresh = MCPOAuthRecord(
             access: "", refresh: "", expiresAt: 0, resource: config.url, tokenEndpoint: found.tokenEndpoint,
-            clientId: client.id, clientSecret: client.secret, scope: "", revocationEndpoint: found.revocationEndpoint
+            clientId: client.id, clientSecret: client.secret, scope: "", revocationEndpoint: found.revocationEndpoint,
+            wantedScope: scope
         )
         store.write(config.id, Self.updated(fresh, with: json))
     }
@@ -233,6 +291,9 @@ public actor MCPOAuth {
         var registrationEndpoint: String?
         var revocationEndpoint: String?
         var scope: String
+        var issuer: String?
+        var requiresIssuerParameter = false
+        var supportsClientMetadataDocument = false
     }
 
     func discover(url: String, challenge: String?) async -> Discovery {
@@ -265,7 +326,10 @@ public actor MCPOAuth {
             tokenEndpoint: meta?["token_endpoint"] as? String ?? "\(issuerOrigin)/token",
             registrationEndpoint: meta == nil ? "\(issuerOrigin)/register" : meta?["registration_endpoint"] as? String,
             revocationEndpoint: meta?["revocation_endpoint"] as? String,
-            scope: scope
+            scope: scope,
+            issuer: meta?["issuer"] as? String,
+            requiresIssuerParameter: (meta?["authorization_response_iss_parameter_supported"] as? Bool) == true,
+            supportsClientMetadataDocument: (meta?["client_id_metadata_document_supported"] as? Bool) == true
         )
     }
 
@@ -305,6 +369,45 @@ public actor MCPOAuth {
         guard let url = URL(string: string), let scheme = url.scheme?.lowercased(), !(url.host ?? "").isEmpty else { return false }
         if scheme == "https" { return true }
         return scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(url.host?.lowercased() ?? "")
+    }
+
+    /// The resource URL as an authorization server compares it (RFC 8707): lower-case scheme and host, no default
+    /// port, no query or fragment, no trailing slash on a path.
+    public static func canonicalResource(_ raw: String) -> String? {
+        guard var parts = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
+        parts.scheme = scheme; parts.host = host
+        parts.fragment = nil; parts.query = nil; parts.user = nil; parts.password = nil
+        if let port = parts.port, (scheme == "http" && port == 80) || (scheme == "https" && port == 443) { parts.port = nil }
+        if parts.path.count > 1, parts.path.hasSuffix("/") { parts.path.removeLast() }
+        if parts.path == "/" { parts.path = "" }
+        return parts.string
+    }
+
+    static func origin(of urlString: String) -> String {
+        guard let url = URL(string: urlString), let scheme = url.scheme, let host = url.host else { return urlString }
+        return "\(scheme)://\(host)" + (url.port.map { ":\($0)" } ?? "")
+    }
+
+    static func sameIssuer(_ a: String, _ b: String) -> Bool {
+        func norm(_ s: String) -> String { var t = s.trimmingCharacters(in: .whitespaces); while t.hasSuffix("/") { t.removeLast() }; return t.lowercased() }
+        return norm(a) == norm(b)
+    }
+
+    static func splitScope(_ scope: String) -> [String] { scope.split(whereSeparator: \.isWhitespace).map(String.init) }
+
+    /// The scopes already wanted plus the ones asked for, in first-seen order, so a step-up never drops access.
+    static func mergedScopes(_ current: [String], _ required: [String]) -> [String] {
+        var seen = Set<String>()
+        return (current + required).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// A server answered 403 `insufficient_scope`: remember the scopes it wants, so the next sign-in asks for them too.
+    public func noteRequiredScope(_ config: MCPServerConfig, _ scope: String) {
+        guard var record = store.read(config.id), record.resource == config.url else { return }
+        record.wantedScope = Self.mergedScopes(Self.splitScope(record.wantedScope ?? record.scope), Self.splitScope(scope)).joined(separator: " ")
+        store.write(config.id, record)
     }
 
     /// `key="value"` from a `WWW-Authenticate` header.
@@ -381,6 +484,7 @@ final class OAuthLoopback: @unchecked Sendable {
         var code: String?
         var state: String?
         var error: String?
+        var iss: String?
     }
 
     private let lock = NSLock()
@@ -466,7 +570,7 @@ final class OAuthLoopback: @unchecked Sendable {
         let parts = line.split(separator: " ")
         guard parts.count >= 2, parts[0] == "GET", let components = URLComponents(string: String(parts[1])), components.path == "/callback" else { return nil }
         func value(_ name: String) -> String? { components.queryItems?.first { $0.name == name }?.value }
-        return Callback(code: value("code"), state: value("state"), error: value("error_description") ?? value("error"))
+        return Callback(code: value("code"), state: value("state"), error: value("error_description") ?? value("error"), iss: value("iss"))
     }
 }
 
@@ -477,4 +581,14 @@ private final class ResumeOnce: @unchecked Sendable {
     init(_ continuation: CheckedContinuation<UInt16, Error>) { self.continuation = continuation }
     func resume(returning value: UInt16) { lock.withLock { guard !done else { return }; done = true; continuation.resume(returning: value) } }
     func resume(throwing error: Error) { lock.withLock { guard !done else { return }; done = true; continuation.resume(throwing: error) } }
+}
+
+/// Refuses every redirect, so OAuth requests stay on the address that was checked.
+final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
 }
