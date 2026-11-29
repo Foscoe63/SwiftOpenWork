@@ -28,19 +28,23 @@ public enum AgentRunContext {
         /// The reasoning effort the run is using, so a sub-agent can inherit it. Sub-agents used to
         /// run with reasoning forced off whatever the lead was doing.
         public var reasoningEffort: ReasoningEffort?
+        /// The tools exposed in this request; `ToolExecutionEngine` refuses a call outside it. Nil means no restriction.
+        public var scope: ToolExecutionScope?
 
         public init(
             provider: ModelProvider,
             model: ModelInfo,
             depth: Int,
             sessionId: String? = nil,
-            reasoningEffort: ReasoningEffort? = nil
+            reasoningEffort: ReasoningEffort? = nil,
+            scope: ToolExecutionScope? = nil
         ) {
             self.provider = provider
             self.model = model
             self.depth = depth
             self.sessionId = sessionId
             self.reasoningEffort = reasoningEffort
+            self.scope = scope
         }
     }
 

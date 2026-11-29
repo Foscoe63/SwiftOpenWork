@@ -89,7 +89,8 @@ extension AgentTurn {
         if leadingReads.count > 1 {
             let frame = AgentRunContext.Frame(
                 provider: provider, model: model, depth: 0, sessionId: session.id,
-                reasoningEffort: effectiveReasoningEffort
+                reasoningEffort: effectiveReasoningEffort,
+                scope: ToolExecutionScope(tools: availableTools)
             )
             for call in leadingReads {
                 let args = AgentRunner.sanitizeToolArgumentsJson(toolName: call.tool, argumentsJson: call.args)
@@ -539,7 +540,8 @@ extension AgentTurn {
         var producedImages: [String]
         let runFrame = AgentRunContext.Frame(
             provider: provider, model: model, depth: 0, sessionId: session.id,
-            reasoningEffort: effectiveReasoningEffort
+            reasoningEffort: effectiveReasoningEffort,
+            scope: ToolExecutionScope(tools: availableTools)
         )
         let result: ToolExecutionResult
         if let early = prefetched.removeValue(forKey: callId) {
