@@ -8,7 +8,12 @@ import SwiftOpenWorkCore
 
 extension ToolExecutionEngine {
     static let macAppToolHandlers: [ToolRegistration] = [
-        ToolRegistration(Array(MacApps.toolNames.keys).sorted()) { await $0.macAppTool($1) }
+        ToolRegistration([
+            "mac_reminders_list", "mac_reminders_add", "mac_reminders_complete",
+            "mac_calendar_list", "mac_calendar_add", "mac_contacts_search",
+            "mac_notes_search", "mac_notes_read", "mac_notes_create",
+            "mac_music", "mac_mail_unread",
+        ]) { await $0.macAppTool($1) }
     ]
 
     func macAppTool(_ call: sending ToolCall) async -> ToolExecutionResult {

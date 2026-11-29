@@ -1384,6 +1384,9 @@ public final class AgentRunner {
             return "This discards every file change made during this turn."
         case "preview_start":
             return PreviewTools.approvalReason(argumentsJson: argumentsJson)
+        case "mac_reminders_add", "mac_reminders_complete", "mac_calendar_add", "mac_notes_create", "mac_music":
+            // These change something in an app on this Mac (the read tools beside them run freely).
+            return "Changes data in an app on your Mac (Reminders, Calendar, Notes or Music)."
         case "run_app", "launch_app":
             // `requiresApproval` was set on these in the catalog and read by nothing, so they ran
             // without asking. Launching an arbitrary binary is exactly what should ask.
