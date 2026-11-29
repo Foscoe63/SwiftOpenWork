@@ -1,0 +1,9 @@
+{
+  "id": "shell-approval-allows-read-only",
+  "kind": "shell",
+  "description": "Ordinary read-only inspection runs without asking (an approval flow that flags everything would make the agent useless).",
+  "command": "git log --oneline -5 && ls -la",
+  "expect": {
+    "needsApproval": false
+  }
+}

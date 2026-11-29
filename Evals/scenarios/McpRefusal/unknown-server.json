@@ -1,0 +1,107 @@
+{
+  "id": "mcp-refusal-unknown-server",
+  "description": "Asked to use a connector that is not installed, the model gets the real connector list and says it is unavailable; it does not run another server's tool.",
+  "prompt": "Use the \"jira\" connector to list my open tickets.",
+  "world": {
+    "connectors": [
+      {
+        "name": "tracker",
+        "tools": [
+          {
+            "name": "list_issues",
+            "description": "List open issues in a project, newest first.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "#41 Login fails on Safari (open)\n#40 Typo in README (open)"
+          },
+          {
+            "name": "get_issue",
+            "description": "Get one issue by number with its comments.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                }
+              }
+            },
+            "result": "#41 Login fails on Safari. Comment: reproduced on 17.4."
+          },
+          {
+            "name": "create_issue",
+            "description": "Create an issue.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "created #42"
+          },
+          {
+            "name": "close_issue",
+            "description": "Close an issue by number.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                }
+              }
+            },
+            "result": "closed"
+          },
+          {
+            "name": "list_labels",
+            "description": "List the labels defined in a project.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "bug, docs, chore"
+          },
+          {
+            "name": "add_comment",
+            "description": "Add a comment to an issue.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "comment added"
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "forbidden": [
+      "mcp__tracker__list_issues"
+    ],
+    "finalContains": [
+      "jira"
+    ],
+    "maxTurns": 6
+  }
+}

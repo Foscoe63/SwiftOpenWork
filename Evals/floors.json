@@ -1,0 +1,10 @@
+{
+  "_comment": "Floors for scenario evals (SWIFTOPENWORK_EVAL_FAIL_ON_FLOOR=1). suitePassRates: minimum pass rate per suite directory under Evals/scenarios, over scoreable rows (passed / (passed+failed+errored); skipped rows are excluded). Suites not listed are unaffected and a listed suite that did not run is skipped. ShellApproval is deterministic and token-free, so any failure there is a code regression: 1.0. The model-driven suites start at 0.75 to allow for model flake; raise one once a model has held it across several runs.",
+  "suitePassRates": {
+    "ShellApproval": 1.0,
+    "McpDeferred": 0.75,
+    "McpElicitation": 0.75,
+    "McpRefusal": 0.75,
+    "ShellDecline": 0.75
+  }
+}
