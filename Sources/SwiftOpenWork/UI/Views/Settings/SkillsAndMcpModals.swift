@@ -515,10 +515,25 @@ public struct McpServerEditModalView: View {
         return MCPServerConfig(id: serverId, name: name, transportType: transportType, url: url.trimmingCharacters(in: .whitespaces), headers: preservedHeaders, env: envDict)
     }
 
+    private func startOAuthSignIn() {
+        let config = oauthConfig
+        oauthBusy = true; oauthMessage = ""
+        Task {
+            do {
+                try await MCPOAuth.shared.signIn(config) { url in await MainActor.run { NSWorkspace.shared.open(url) } }
+                oauthSignedIn = true
+            } catch {
+                oauthMessage = error.localizedDescription
+            }
+            oauthBusy = false
+        }
+    }
+
     private var oauthRow: some View {
         HStack(spacing: 8) {
             if oauthSignedIn {
                 Label("Signed in", systemImage: "checkmark.seal.fill").font(.system(size: 11)).foregroundColor(.green)
+                Button("Sign in again…") { startOAuthSignIn() }
                 Button("Sign out") {
                     let config = oauthConfig
                     Task { await MCPOAuth.shared.signOut(config); oauthSignedIn = false; oauthMessage = "" }
@@ -528,19 +543,7 @@ public struct McpServerEditModalView: View {
                 Text("Waiting for the browser…").font(.system(size: 11)).foregroundColor(.secondary)
                 Button("Cancel") { let config = oauthConfig; Task { await MCPOAuth.shared.cancel(config) } }
             } else {
-                Button("Sign in…") {
-                    let config = oauthConfig
-                    oauthBusy = true; oauthMessage = ""
-                    Task {
-                        do {
-                            try await MCPOAuth.shared.signIn(config) { url in await MainActor.run { NSWorkspace.shared.open(url) } }
-                            oauthSignedIn = true
-                        } catch {
-                            oauthMessage = error.localizedDescription
-                        }
-                        oauthBusy = false
-                    }
-                }
+                Button("Sign in…") { startOAuthSignIn() }
                 .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty)
                 Text("For servers that ask you to sign in with your account").font(.system(size: 10.5)).foregroundColor(.secondary)
             }

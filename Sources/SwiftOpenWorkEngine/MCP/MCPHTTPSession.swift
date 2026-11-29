@@ -9,6 +9,7 @@ public enum MCPHTTPError: LocalizedError {
     case malformed(String)
     case sessionExpired
     case headerMismatch
+    case insufficientScope
 
     public var errorDescription: String? {
         switch self {
@@ -32,6 +33,8 @@ public enum MCPHTTPError: LocalizedError {
             return "The server's session expired."
         case .headerMismatch:
             return "The server rejected the request headers (they did not match the request body)."
+        case .insufficientScope:
+            return "That server needs permissions you have not granted yet. Choose Sign in again in the connector's settings to approve them."
         }
     }
 }
@@ -437,6 +440,10 @@ public actor MCPHTTPSession {
         // A signed-in connector whose token the server refused (revoked, or expired early): refresh once and
         // send the same request again. This is here, not in `request`, so the first request of a session
         // (`server/discover`, `initialize`) is covered too.
+        if http.statusCode == 403, !hadCredentials, MCPOAuth.challengeValue("error", in: http.value(forHTTPHeaderField: "WWW-Authenticate")) == "insufficient_scope" {
+            await oauth.noteRequiredScope(config, MCPOAuth.challengeValue("scope", in: http.value(forHTTPHeaderField: "WWW-Authenticate")) ?? "")
+            throw MCPHTTPError.insufficientScope
+        }
         if (http.statusCode == 401), !hadCredentials, !retriedAuth, oauthBearer != nil,
            await oauth.refresh(config) != nil {
             return try await post(body, timeout: timeout, retriedAuth: true)
