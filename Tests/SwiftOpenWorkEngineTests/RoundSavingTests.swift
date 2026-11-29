@@ -86,7 +86,7 @@ final class RoundSavingTests: XCTestCase {
     }
 
     func testThePromptAsksForAScopePlan() throws {
-        let source = try SourceTree.read("AgentTurn.swift")
+        let source = try SourceTree.agentTurnSource()
         XCTAssertTrue(source.contains("at most three lines"))
         XCTAssertTrue(source.contains("`ranges`"))
     }

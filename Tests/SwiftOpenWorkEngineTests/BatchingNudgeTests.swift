@@ -5,7 +5,7 @@ import XCTest
 /// `AgentTurn`, which needs a model to run, so these pin the wiring and the wording.
 final class BatchingNudgeTests: XCTestCase {
     func testTheTurnCountsSoloReadStepsAndNudgesOnce() throws {
-        let source = try SourceTree.read("AgentTurn.swift")
+        let source = try SourceTree.agentTurnSource()
         XCTAssertTrue(source.contains("batchingNudge(for: pendingCallsToExecute)"))
         XCTAssertTrue(source.contains("guard soloReadSteps == 3 || soloReadSteps == 9"))
         XCTAssertTrue(source.contains("[System]:"), "a [System] note is dropped from the saved transcript")
