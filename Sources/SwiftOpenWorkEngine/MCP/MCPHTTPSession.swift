@@ -186,7 +186,20 @@ public actor MCPHTTPSession {
 
     /// The text the model should see, or an "Error: …" string when the tool reported `isError`.
     public func callTool(name: String, arguments: sending [String: Any]) async throws -> String {
-        let result = try await request("tools/call", params: ["name": name, "arguments": arguments], timeout: 120)
+        let base: [String: Any] = ["name": name, "arguments": arguments]
+        let context = MCPInputContext()
+        var params = base
+        var finished: [String: Any]?
+        for _ in 0..<8 {
+            let reply = try await request("tools/call", params: params, timeout: 120)
+            guard (reply["resultType"] as? String) == "input_required", isModern else { finished = reply; break }
+            let requests = JSONBox(reply["inputRequests"] as? [String: Any] ?? [:])
+            let responses = await MCPInputResponder.answers(server: config.name, requests: requests, context: context)
+            params = base
+            params["inputResponses"] = responses.value
+            if let state = reply["requestState"] { params["requestState"] = state }
+        }
+        guard let result = finished else { throw MCPHTTPError.rpc("The server kept asking for input and never finished the call.") }
         let text = Self.render(result)
         if (result["isError"] as? Bool) == true {
             return "Error: MCP tool '\(name)' on '\(config.name)' reported an error: \(text.isEmpty ? "(no message)" : text)"

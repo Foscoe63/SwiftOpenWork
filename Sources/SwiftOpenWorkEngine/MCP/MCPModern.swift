@@ -33,7 +33,7 @@ public enum MCPModern {
         var meta: [String: Any] = [
             versionKey: version,
             infoKey: ["name": "SwiftOpenWork", "version": "1.0.0"],
-            capabilitiesKey: [String: Any](),
+            capabilitiesKey: MCPInput.currentCapabilities(),
         ]
         for (key, value) in extra { meta[key] = value }
         return meta

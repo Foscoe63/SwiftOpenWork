@@ -227,12 +227,22 @@ public actor MCPModernStdioSession: MCPStdioSession {
 
     public func callTool(name: String, arguments: sending [String: Any]) async throws -> String {
         guard isRunning else { throw MCPSDKError.notConnected }
-        let result = try await send(
-            "tools/call", params: ["name": name, "arguments": arguments], timeout: MCPSDKSession.callTimeoutSeconds
-        )
-        if (result["resultType"] as? String) == "input_required" {
-            // This client declares no capabilities, so a conforming server should never get here.
-            throw MCPSDKError.toolError("The server asked for further input (elicitation or sampling), which this client does not support.")
+        let base: [String: Any] = ["name": name, "arguments": arguments]
+        let context = MCPInputContext()
+        var params = base
+        var finished: [String: Any]?
+        for _ in 0..<8 {
+            let result = try await send("tools/call", params: params, timeout: MCPSDKSession.callTimeoutSeconds)
+            guard (result["resultType"] as? String) == "input_required" else { finished = result; break }
+            // The server needs the person or the model: answer, then retry with the answers and its state.
+            let requests = JSONBox(result["inputRequests"] as? [String: Any] ?? [:])
+            let responses = await MCPInputResponder.answers(server: config.name, requests: requests, context: context)
+            params = base
+            params["inputResponses"] = responses.value
+            if let state = result["requestState"] { params["requestState"] = state }
+        }
+        guard let result = finished else {
+            throw MCPSDKError.toolError("The server kept asking for input and never finished the call.")
         }
         let text = MCPHTTPSession.render(result)
         if (result["isError"] as? Bool) == true {
@@ -282,7 +292,7 @@ public actor MCPModernStdioSession: MCPStdioSession {
 }
 
 /// A parsed JSON object handed across the continuation; it is read once and never shared.
-struct JSONBox: @unchecked Sendable {
-    let value: [String: Any]
-    init(_ value: [String: Any]) { self.value = value }
+public struct JSONBox: @unchecked Sendable {
+    public let value: [String: Any]
+    public init(_ value: [String: Any]) { self.value = value }
 }
