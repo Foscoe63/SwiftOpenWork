@@ -389,11 +389,11 @@ public actor MCPHTTPSession {
     private func applyHeaders(to request: inout URLRequest) {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-        for (key, value) in config.headers { request.setValue(value, forHTTPHeaderField: key) }
+        for (key, value) in AgentSecrets.expand(config.headers) { request.setValue(value, forHTTPHeaderField: key) }
         // Optional bearer token via env["MCP_TOKEN"] / env["token"] / env["TOKEN"]. The env is
         // *only* read for this: it is a process environment for stdio servers, not a header set.
         if request.value(forHTTPHeaderField: "Authorization") == nil,
-           let token = config.env["MCP_TOKEN"] ?? config.env["token"] ?? config.env["TOKEN"], !token.isEmpty {
+           let token = AgentSecrets.expand(config.env)["MCP_TOKEN"] ?? AgentSecrets.expand(config.env)["token"] ?? AgentSecrets.expand(config.env)["TOKEN"], !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if request.value(forHTTPHeaderField: "Authorization") == nil, let oauthBearer {

@@ -111,7 +111,7 @@ public actor MCPSDKSession {
         let errPipe = Pipe()
         process.standardError = errPipe
 
-        let env = ToolExecutionEngine.defaultEnvironment(custom: config.env)
+        let env = ToolExecutionEngine.defaultEnvironment(custom: AgentSecrets.expand(config.env))
         let launchArgs = MCPClientManager.sanitizedStdioArgs(
             command: config.command,
             name: config.name,
