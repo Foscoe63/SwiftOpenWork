@@ -58,9 +58,11 @@ public actor MCPHTTPSession {
     private var onToolsChanged: (@Sendable () -> Void)?
     private var listenTask: Task<Void, Never>?
     private let urlSession: URLSession
+    private let oauth: MCPOAuth
 
-    public init(config: MCPServerConfig, urlSession: URLSession? = nil) {
+    public init(config: MCPServerConfig, urlSession: URLSession? = nil, oauth: MCPOAuth = .shared) {
         self.config = config
+        self.oauth = oauth
         if let urlSession {
             self.urlSession = urlSession
         } else {
@@ -222,7 +224,7 @@ public actor MCPHTTPSession {
             return try await requestOnce(method, params: params, timeout: timeout, context: context)
         } catch MCPHTTPError.auth(let had) where !had {
             // A signed-in connector whose token was refused: refresh it once and try again.
-            guard await MCPOAuth.shared.refresh(config) != nil else { throw MCPHTTPError.auth(hadCredentials: false) }
+            guard await oauth.refresh(config) != nil else { throw MCPHTTPError.auth(hadCredentials: false) }
             return try await requestOnce(method, params: params, timeout: timeout, context: context)
         }
     }
@@ -400,7 +402,7 @@ public actor MCPHTTPSession {
     private var oauthBearer: String?
 
     private func refreshAuth() async {
-        oauthBearer = hadCredentials ? nil : await MCPOAuth.shared.bearer(for: config)
+        oauthBearer = hadCredentials ? nil : await oauth.bearer(for: config)
     }
     /// The JSON-RPC error code of the last non-2xx reply, when its body had one.
     private var lastErrorCode: Int?
@@ -411,7 +413,7 @@ public actor MCPHTTPSession {
     }
 
     private func post(
-        _ body: [String: Any], timeout: TimeInterval
+        _ body: [String: Any], timeout: TimeInterval, retriedAuth: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
         guard let url = URL(string: config.url), !config.url.isEmpty else {
             throw MCPHTTPError.badURL(config.url)
@@ -431,6 +433,13 @@ public actor MCPHTTPSession {
         let (data, response) = try await urlSession.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw MCPHTTPError.malformed("no HTTP response")
+        }
+        // A signed-in connector whose token the server refused (revoked, or expired early): refresh once and
+        // send the same request again. This is here, not in `request`, so the first request of a session
+        // (`server/discover`, `initialize`) is covered too.
+        if (http.statusCode == 401), !hadCredentials, !retriedAuth, oauthBearer != nil,
+           await oauth.refresh(config) != nil {
+            return try await post(body, timeout: timeout, retriedAuth: true)
         }
         try check(http, data)
         return (data, http)

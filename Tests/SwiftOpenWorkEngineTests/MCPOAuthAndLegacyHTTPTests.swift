@@ -159,6 +159,36 @@ final class MCPOAuthAndLegacyHTTPTests: XCTestCase {
         XCTAssertTrue(sent[1].contains("token=old"))
     }
 
+    func testARefusedTokenIsRefreshedAndTheFirstRequestRetried() async throws {
+        ScriptStub.reset()
+        ScriptStub.head = { request, body in
+            if request.url?.absoluteString == "https://auth.example/token" { return (200, "application/json") }
+            let bearer = request.value(forHTTPHeaderField: "Authorization")
+            return bearer == "Bearer fresh" ? (200, "application/json") : (401, "application/json")
+        }
+        ScriptStub.stream = { request, body, send in
+            if request.url?.absoluteString == "https://auth.example/token" {
+                send(Data(#"{"access_token":"fresh","refresh_token":"r2","expires_in":3600}"#.utf8)); return
+            }
+            let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+            switch json["method"] as? String {
+            case "server/discover":
+                send(Data(#"{"jsonrpc":"2.0","id":\#(json["id"] ?? 0),"result":{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}}"#.utf8))
+            case "tools/list":
+                send(Data(#"{"jsonrpc":"2.0","id":\#(json["id"] ?? 0),"result":{"tools":[{"name":"t","inputSchema":{"type":"object"}}]}}"#.utf8))
+            default: break
+            }
+        }
+        let config = MCPServerConfig(id: "o5", name: "o", transportType: .httpSse, url: "https://s.example/mcp")
+        let store = MemoryOAuthStore()
+        store.write("o5", signedInRecord(config, expiresIn: 3600)) // looks valid locally, but the server refuses "old"
+        let http = MCPHTTPSession(config: config, urlSession: session(config), oauth: MCPOAuth(store: store, session: session(config)))
+        let tools = try await http.start()
+        await http.stop()
+        XCTAssertEqual(tools.map(\.name), ["t"])
+        XCTAssertEqual(store.read("o5")?.access, "fresh")
+    }
+
     func testATokenForAnotherURLIsNotSent() async {
         let config = MCPServerConfig(id: "o3", name: "o", transportType: .httpSse, url: "https://s.example/mcp")
         let store = MemoryOAuthStore()
