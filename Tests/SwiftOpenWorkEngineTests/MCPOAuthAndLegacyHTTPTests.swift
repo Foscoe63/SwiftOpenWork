@@ -6,6 +6,7 @@ import SwiftOpenWorkCore
 final class ScriptStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var head: ((URLRequest, Data) -> (Int, String))?
     nonisolated(unsafe) static var stream: ((URLRequest, Data, (Data) -> Void) -> Void)?
+    nonisolated(unsafe) static var challenge: String?
     nonisolated(unsafe) static var seen: [(url: String, body: Data)] = []
     private static let lock = NSLock()
     static func record(_ url: String, _ body: Data) { lock.lock(); seen.append((url, body)); lock.unlock() }
@@ -13,7 +14,7 @@ final class ScriptStub: URLProtocol, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return seen.compactMap { (try? JSONSerialization.jsonObject(with: $0.body)) as? [String: Any] }
     }
-    static func reset() { lock.lock(); seen = []; lock.unlock(); head = nil; stream = nil }
+    static func reset() { lock.lock(); seen = []; lock.unlock(); head = nil; stream = nil; challenge = nil }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -29,7 +30,7 @@ final class ScriptStub: URLProtocol, @unchecked Sendable {
         let request = self.request
         DispatchQueue.global().async { [self] in
             let (status, type) = Self.head?(request, data) ?? (500, "text/plain")
-            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": type])!
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: Self.challenge.map { ["Content-Type": type, "WWW-Authenticate": $0] } ?? ["Content-Type": type])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             Self.stream?(request, data) { chunk in self.client?.urlProtocol(self, didLoad: chunk) }
             client?.urlProtocolDidFinishLoading(self)
@@ -265,6 +266,35 @@ final class MCPOAuthAndLegacyHTTPTests: XCTestCase {
     }
 
     // MARK: - Hardening
+
+    func testLegacyStreamingCallReportsAStepUpRequest() async throws {
+        ScriptStub.reset()
+        ScriptStub.head = { _, body in
+            let method = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["method"] as? String
+            if method == "server/discover" { return (404, "application/json") }
+            if method == "tools/call" { ScriptStub.challenge = #"Bearer error="insufficient_scope", scope="write""#; return (403, "application/json") }
+            ScriptStub.challenge = nil
+            return (200, "application/json")
+        }
+        ScriptStub.stream = { _, body, send in
+            let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+            switch json["method"] as? String {
+            case "initialize": send(Data(#"{"jsonrpc":"2.0","id":\#(json["id"] ?? 0),"result":{"protocolVersion":"2025-03-26","capabilities":{}}}"#.utf8))
+            case "tools/list": send(Data(#"{"jsonrpc":"2.0","id":\#(json["id"] ?? 0),"result":{"tools":[{"name":"t","inputSchema":{"type":"object"}}]}}"#.utf8))
+            default: break
+            }
+        }
+        MCPInput.setEnabled(true); defer { MCPInput.setEnabled(false) }
+        let config = MCPServerConfig(id: "o7", name: "o", transportType: .httpSse, url: "https://s.example/mcp")
+        let store = MemoryOAuthStore()
+        var record = signedInRecord(config, expiresIn: 3600); record.scope = "read"
+        store.write("o7", record)
+        let http = MCPHTTPSession(config: config, urlSession: session(config), oauth: MCPOAuth(store: store, session: session(config)))
+        _ = try await http.start()
+        do { _ = try await http.callTool(name: "t", arguments: [:]); XCTFail("expected a step-up error") }
+        catch MCPHTTPError.insufficientScope { XCTAssertEqual(store.read("o7")?.wantedScope, "read write") }
+        await http.stop()
+    }
 
     func testResourceURLIsCanonical() {
         XCTAssertEqual(MCPOAuth.canonicalResource("HTTPS://Example.COM:443/mcp/?a=1#frag"), "https://example.com/mcp")

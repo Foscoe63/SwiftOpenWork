@@ -270,7 +270,7 @@ public actor MCPHTTPSession {
 
     /// A legacy `tools/call` whose reply may be an event stream carrying requests from the server
     /// (`elicitation/create`, `sampling/createMessage`, `ping`). Each is answered with a separate POST.
-    private func streamingCall(id: Int, body: [String: Any], timeout: TimeInterval, context: MCPInputContext) async throws -> [String: Any] {
+    private func streamingCall(id: Int, body: [String: Any], timeout: TimeInterval, context: MCPInputContext, retriedAuth: Bool = false) async throws -> [String: Any] {
         guard let url = URL(string: config.url), !config.url.isEmpty else { throw MCPHTTPError.badURL(config.url) }
         await refreshAuth()
         var request = URLRequest(url: url)
@@ -281,6 +281,14 @@ public actor MCPHTTPSession {
         let (bytes, response) = try await urlSession.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw MCPHTTPError.malformed("no HTTP response") }
         guard (200...299).contains(http.statusCode) else {
+            let challenge = http.value(forHTTPHeaderField: "WWW-Authenticate")
+            if http.statusCode == 403, !hadCredentials, MCPOAuth.challengeValue("error", in: challenge) == "insufficient_scope" {
+                await oauth.noteRequiredScope(config, MCPOAuth.challengeValue("scope", in: challenge) ?? "")
+                throw MCPHTTPError.insufficientScope
+            }
+            if http.statusCode == 401, !hadCredentials, !retriedAuth, oauthBearer != nil, await oauth.refresh(config) != nil {
+                return try await streamingCall(id: id, body: body, timeout: timeout, context: context, retriedAuth: true)
+            }
             var data = Data()
             for try await byte in bytes { data.append(byte); if data.count >= 4096 { break } }
             try check(http, data)
