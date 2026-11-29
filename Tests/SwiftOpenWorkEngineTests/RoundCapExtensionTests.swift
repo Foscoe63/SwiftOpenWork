@@ -5,7 +5,7 @@ import XCTest
 /// for Continue. It now takes up to `maxRoundExtensions` more allowances first. The rule lives in
 /// `AgentTurn`, which needs a model to run, so these pin its conditions and wiring.
 final class RoundCapExtensionTests: XCTestCase {
-    private func turnSource() throws -> String { try SourceTree.read("AgentTurn.swift") }
+    private func turnSource() throws -> String { try SourceTree.agentTurnSource() }
 
     func testTheLoopAsksBeforeStoppingAtTheCap() throws {
         let source = try turnSource()

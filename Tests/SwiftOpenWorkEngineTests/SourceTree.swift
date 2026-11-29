@@ -49,9 +49,15 @@ enum SourceTree {
         return try read(["ToolExecutionEngine.swift", "ToolHandlerRegistry.swift"] + handlers)
     }
 
-    /// The agent loop: `AgentRunner.swift` and the turn it runs, `AgentTurn.swift`.
+    /// The turn the agent loop runs: `AgentTurn.swift` and its `AgentTurn+<Part>.swift` extensions.
+    static func agentTurnSource() throws -> String {
+        let parts = swiftFiles.map(\.lastPathComponent).filter { $0.hasPrefix("AgentTurn") }.sorted()
+        return try read(parts)
+    }
+
+    /// The agent loop: `AgentRunner.swift` and the turn it runs.
     static func agentLoopSource() throws -> String {
-        try read(["AgentRunner.swift", "AgentTurn.swift"])
+        try read(["AgentRunner.swift"]) + "\n" + agentTurnSource()
     }
 
     /// The Settings window: `SettingsView.swift` and the `SettingsView+<Section>.swift` files its

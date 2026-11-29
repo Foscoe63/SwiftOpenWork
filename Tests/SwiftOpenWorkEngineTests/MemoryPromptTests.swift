@@ -66,7 +66,7 @@ final class MemoryPromptTests: XCTestCase {
     }
 
     func testTheTurnLoadsMemoryIntoTheUncachedPartOfThePrompt() throws {
-        let source = try SourceTree.read("AgentTurn.swift")
+        let source = try SourceTree.agentTurnSource()
         XCTAssertTrue(source.contains("MemoryPrompt.promptBlock("))
         XCTAssertTrue(source.contains("ProjectTrust.mayLoad(workspaceRoot: workspace.folderPath)\n                ? MemoryPrompt.projectFile"),
                       "a repository's memory file is an instruction source and waits for the trust decision")
@@ -109,7 +109,7 @@ final class MemoryPromptTests: XCTestCase {
     }
 
     func testTheTurnRecallsBeforeTheModelStartsAndNeverWaitsLong() throws {
-        let source = try SourceTree.read("AgentTurn.swift")
+        let source = try SourceTree.agentTurnSource()
         XCTAssertTrue(source.contains("await recallFromHindsight()"))
         XCTAssertTrue(source.contains("MemoryPrompt.recallTimeoutSeconds"))
         XCTAssertTrue(source.contains("agentAllowsMCP(toolId: recallTool"), "only an agent allowed to recall gets recalled memory")
