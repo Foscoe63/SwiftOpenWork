@@ -34,7 +34,7 @@ extension AppState {
 
     // MARK: Departments
 
-    private func departmentNameTaken(_ name: String) -> Bool {
+    func departmentNameTaken(_ name: String) -> Bool {
         let all = teamMap.departments + teamMap.assignments.values
         return all.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
             || name.caseInsensitiveCompare("General") == .orderedSame
@@ -150,7 +150,7 @@ extension AppState {
         }
     }
 
-    private static func place(_ agentId: String, in dept: String, state: inout TeamMapState) {
+    static func place(_ agentId: String, in dept: String, state: inout TeamMapState) {
         if dept.isEmpty { state.assignments[agentId] = nil } else { state.assignments[agentId] = dept }
         for key in Array(state.agentOrders.keys) { state.agentOrders[key]?.removeAll { $0 == agentId } }
     }
@@ -247,7 +247,7 @@ extension AppState {
 
     // MARK: Shared notes
 
-    private func factsKey(_ department: String) -> String { department.trimmingCharacters(in: .whitespaces) }
+    func factsKey(_ department: String) -> String { department.trimmingCharacters(in: .whitespaces) }
 
     /// Notes still in play (accepted and proposed): proposals first, then pinned, then newest.
     public func departmentFacts(_ department: String) -> [DepartmentFact] {
@@ -271,7 +271,7 @@ extension AppState {
         DepartmentMemory.promptSelection(teamMap.facts[factsKey(department)] ?? [], department: department)
     }
 
-    private func mutateFacts<T>(_ department: String, _ change: (inout [DepartmentFact]) throws -> T) throws -> T {
+    func mutateFacts<T>(_ department: String, _ change: (inout [DepartmentFact]) throws -> T) throws -> T {
         let key = factsKey(department)
         if !key.isEmpty, !teamSections.contains(where: { $0.key == key }) { throw DepartmentMemoryError.unknownDepartment }
         let (result, state) = try TeamMapStore.shared.update { state -> T in

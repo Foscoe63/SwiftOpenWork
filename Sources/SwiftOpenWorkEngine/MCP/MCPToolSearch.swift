@@ -3,18 +3,26 @@ import SwiftOpenWorkCore
 
 /// Deferred MCP tools: with many servers connected, sending every tool's full schema in every
 /// request costs tens of thousands of tokens, slows the first token, and makes tool choice worse.
-/// Past `threshold` tools the model is shown names and one-line descriptions only, and loads the
+/// Past `tokenBudget` tokens of schemas the model is shown names and one-line descriptions only, and loads the
 /// schemas it needs with `mcp_describe`.
 public enum MCPToolSearch {
 
-    /// Live MCP tools beyond which schemas are deferred.
-    public static let threshold = 12
+    /// Estimated tokens of tool schemas (name, description, parameters) beyond which they are deferred.
+    /// Counting tokens rather than tools: twelve tiny tools cost less than three with sprawling schemas.
+    public static let tokenBudget = 3_000
     public static let defaultLimit = 6
     public static let maxLimit = 12
     /// Entries listed in the prompt before the rest are left to `mcp_describe`.
     public static let maxListed = 120
 
-    public static func shouldDefer(toolCount: Int) -> Bool { toolCount > threshold }
+    /// About four characters to a token; close enough for a budget, and stable across providers.
+    public static func estimatedTokens(_ tool: Tool) -> Int {
+        (tool.name.utf8.count + tool.description.utf8.count + tool.parametersJsonSchema.utf8.count + 3) / 4
+    }
+
+    public static func estimatedTokens(_ tools: [Tool]) -> Int { tools.reduce(0) { $0 + estimatedTokens($1) } }
+
+    public static func shouldDefer(tools: [Tool]) -> Bool { estimatedTokens(tools) > tokenBudget }
 
     /// Tools whose name, description or server contains every word of `query`, best match first.
     /// An exact tool name wins outright.

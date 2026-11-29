@@ -62,7 +62,7 @@ extension AppState {
     // MARK: - What mods see of the chat
 
     /// One row per message, in the shape mods know from Claude Code.
-    fileprivate func modMessageRows() -> [[String: Any]] {
+    func modMessageRows() -> [[String: Any]] {
         guard let session = currentSession else { return [] }
         var rows: [[String: Any]] = []
         for message in session.messages where message.role == .user || message.role == .assistant {
@@ -83,7 +83,7 @@ extension AppState {
         return rows
     }
 
-    fileprivate func modTranscript() -> String {
+    func modTranscript() -> String {
         guard let session = currentSession else { return "" }
         var lines: [String] = []
         for message in session.messages where message.role == .user || message.role == .assistant {
@@ -97,7 +97,7 @@ extension AppState {
         return lines.joined(separator: "\n\n")
     }
 
-    fileprivate func modUsage() -> [String: Any] {
+    func modUsage() -> [String: Any] {
         let session = currentSession
         let used = session?.messages.last(where: { $0.role == .assistant })?.promptTokens ?? 0
         let window = currentModel.contextWindow
@@ -110,7 +110,7 @@ extension AppState {
     }
 
     /// A one-shot reply from the model in use, for `$.model.complete`.
-    fileprivate func modComplete(prompt: String, system: String, maxTokens: Int, timeout: TimeInterval) async -> String? {
+    func modComplete(prompt: String, system: String, maxTokens: Int, timeout: TimeInterval) async -> String? {
         let provider = currentProvider, model = currentModel
         let accumulator = ToolExecutionEngine.StreamTextAccumulator()
         let message = ChatMessage(sessionId: "mod-completion", role: .user, content: prompt)

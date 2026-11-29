@@ -42,4 +42,18 @@ final class CompletionCheckTests: XCTestCase {
         XCTAssertNotNil(CompletionCheck.problem(log: d, request: "fix the bug", finalText: "done"))
         XCTAssertNil(CompletionCheck.problem(log: d, request: "write up notes", finalText: "done"))
     }
+
+    func testCitedLinesThatDoNotExistAreFlagged() throws {
+        let dir = NSTemporaryDirectory() + "cc-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try "a\nb\nc\n".write(toFile: dir + "/real.swift", atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let none = log([("file_read", "real.swift", true)])
+        XCTAssertNil(CompletionCheck.problem(log: none, request: "explain", finalText: "See real.swift:2 and localhost:8080.", workspacePath: dir))
+        let past = CompletionCheck.problem(log: none, request: "explain", finalText: "The bug is at real.swift:99.", workspacePath: dir)
+        XCTAssertTrue(past?.contains("real.swift:99") ?? false)
+        let missing = CompletionCheck.problem(log: none, request: "explain", finalText: "Look at Sources/Ghost.swift:3-5", workspacePath: dir)
+        XCTAssertTrue(missing?.contains("no such file") ?? false)
+        XCTAssertNil(CompletionCheck.problem(log: none, request: "explain", finalText: "Ghost.swift:3"), "no workspace, nothing to check against")
+    }
 }

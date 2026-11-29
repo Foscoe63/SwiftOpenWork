@@ -9,7 +9,7 @@ Where each setting lives. See the [README](../README.md) for the overview.
 | 🔌 | **MCP** | Settings → Skills & MCP — enable servers, **Refresh Status** / **Test**, restore defaults (disabled) |
 | 📬 | **Dispatcher MCP servers** | e.g. `use the macuse mcp-server and check the mail on this computer` — the catalog is promoted on first listing |
 | 📄 | **Per-repo rules** | Drop `SWIFTOPENWORK.md` or `AGENTS.md` at the workspace root (`OPENWORK.md` from 1.1 is still read) — build commands, house style, what not to touch |
-| 🤖 | **Agents & skills** | Per-agent tools; enabled skills land in the system prompt |
+| 🤖 | **Agents & skills** | Per-agent tools; enabled skills are indexed by description in the system prompt and loaded on demand |
 | 🧠 | **Code intelligence** | Nothing to configure for Swift packages. Xcode projects: ask the agent to run `setup_xcode_language_server` (needs `brew install xcode-build-server`). Other languages: install the server listed under *Code intelligence* |
 | 🎛️ | **Advanced** | Plan Mode, Safety Level, turn token limit (from 100K, or none) and spend limit (or none), shell sandbox, sub-agent depth, collaboration room |
 | 🛡️ | **Permission rules & hooks** | Settings → Advanced edits the project's `.swiftopenwork/permissions.json` and `hooks.json`; `~/.swiftopenwork/` holds your own for every project. Trust a project's hooks there before they run |

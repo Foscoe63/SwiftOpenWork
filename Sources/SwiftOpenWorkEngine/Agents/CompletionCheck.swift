@@ -49,9 +49,39 @@ public enum CompletionCheck {
         return words.contains { lowered.contains($0) }
     }
 
+    static let citedExtensions = "swift|js|jsx|ts|tsx|mjs|py|go|rs|java|kt|c|h|cc|cpp|hpp|m|mm|rb|php|cs|json|yml|yaml|toml|html|css|sh|md"
+    private static let citation = try? NSRegularExpression(
+        pattern: "(?<![\\w/.~-])((?:~|\\.{1,2})?/?[\\w@.+-]+(?:/[\\w@.+-]+)*\\.(?:\(citedExtensions))):(\\d+)(?:-\\d+)?")
+
+    /// `path:line` citations in a report that point at nothing: the file is missing, or the line is past its end.
+    /// Only code-like extensions are looked at, so `localhost:8080` or `example.com:443` are never mistaken for files.
+    public static func badReferences(in text: String, workspacePath: String?) -> [String] {
+        guard let workspacePath, !workspacePath.isEmpty, let regex = citation else { return [] }
+        let ns = text as NSString
+        var seen = Set<String>(), bad: [String] = []
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            guard seen.count < 40 else { break }
+            let rel = ns.substring(with: match.range(at: 1)), line = Int(ns.substring(with: match.range(at: 2))) ?? 0
+            let key = "\(rel):\(line)"
+            guard seen.insert(key).inserted else { continue }
+            let abs = rel.hasPrefix("/") || rel.hasPrefix("~")
+                ? (rel as NSString).expandingTildeInPath
+                : (workspacePath as NSString).appendingPathComponent(rel)
+            guard let data = FileManager.default.contents(atPath: abs) else { bad.append("\(key) (no such file)"); continue }
+            let count = data.reduce(into: 1) { if $1 == 0x0A { $0 += 1 } }
+            if count < line { bad.append("\(key) (the file has only \(count) lines)") }
+        }
+        return bad
+    }
+
     /// The message to send the agent back with, or nil when the turn can end.
-    public static func problem(log: Log, request: String, finalText: String) -> String? {
+    public static func problem(log: Log, request: String, finalText: String, workspacePath: String? = nil) -> String? {
         let calls = log.calls
+        // A report that cites lines that do not exist is wrong whether or not anything was edited.
+        let bad = badReferences(in: finalText, workspacePath: workspacePath)
+        if !bad.isEmpty {
+            return "Some references in your report do not exist: \(bad.prefix(6).joined(separator: "; ")). Check them with file_read or grep and correct the report; do not cite a line you have not seen."
+        }
         let editIndexes = calls.indices.filter { editors.contains(calls[$0].tool) && calls[$0].success }
         guard let lastEdit = editIndexes.last else { return nil } // nothing changed, nothing to check
 
