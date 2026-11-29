@@ -168,7 +168,7 @@ public actor MCPModernStdioSession: MCPStdioSession {
         nextId += 1
         write([
             "jsonrpc": "2.0", "id": id, "method": "subscriptions/listen",
-            "params": MCPModern.withMeta(["filter": ["toolsListChanged": true]]),
+            "params": MCPModern.withMeta(["notifications": ["toolsListChanged": true]]),
         ])
     }
 

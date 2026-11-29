@@ -265,7 +265,7 @@ public actor MCPHTTPSession {
                 guard let self else { return }
                 let body: [String: Any] = [
                     "jsonrpc": "2.0", "id": await self.takeId(), "method": "subscriptions/listen",
-                    "params": MCPModern.withMeta(["filter": ["toolsListChanged": true]]),
+                    "params": MCPModern.withMeta(["notifications": ["toolsListChanged": true]]),
                 ]
                 var request = URLRequest(url: url)
                 request.httpMethod = "POST"

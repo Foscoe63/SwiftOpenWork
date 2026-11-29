@@ -456,7 +456,7 @@ extension AppState {
         activeTurnToken = nil
         isGenerating = false
         ToolApprovalManager.shared.rejectAllPending()
-        MCPInputBroker.shared.cancelAll()
+        MCPInputBroker.shared.cancelAll(sessionId: currentSessionId)
         UserChoiceManager.shared.cancelAll()
         SecretRequestManager.shared.cancelAll()
         // Keep any queued follow-up — auto-sending after Stop felt like Stop was ignored.

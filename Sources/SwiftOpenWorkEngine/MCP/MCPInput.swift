@@ -56,6 +56,13 @@ public enum MCPInput {
         public let defaultValue: String?
     }
 
+    /// A schema default as text. A JSON `true` is an NSNumber that would print as "1".
+    static func defaultText(_ value: Any?) -> String? {
+        guard let value, !(value is NSNull) else { return nil }
+        if let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() { return number.boolValue ? "true" : "false" }
+        return "\(value)"
+    }
+
     public static func fields(from schema: [String: Any]) -> [Field] {
         let required = Set(schema["required"] as? [String] ?? [])
         let properties = schema["properties"] as? [String: Any] ?? [:]
@@ -67,7 +74,7 @@ public enum MCPInput {
                 key: key, title: property["title"] as? String ?? key,
                 detail: property["description"] as? String, type: property["type"] as? String ?? "string",
                 options: options, required: required.contains(key),
-                defaultValue: property["default"].map { "\($0)" }
+                defaultValue: Self.defaultText(property["default"])
             )
         }
     }
@@ -97,7 +104,12 @@ public enum MCPInput {
                 if type == "integer", number != number.rounded() { return bad("\(key) must be a whole number") }
                 if let min = (property["minimum"] as? NSNumber)?.doubleValue, number < min { return bad("\(key) must be at least \(min)") }
                 if let max = (property["maximum"] as? NSNumber)?.doubleValue, number > max { return bad("\(key) must be at most \(max)") }
-                out[key] = type == "integer" ? Int(number) as Any : number
+                if type == "integer" {
+                    guard let whole = Int(exactly: number) else { return bad("\(key) is out of range") }
+                    out[key] = whole
+                } else {
+                    out[key] = number
+                }
             default:
                 let text = "\(value!)"
                 let options = (property["enum"] as? [String]) ?? (property["oneOf"] as? [[String: Any]])?.compactMap { $0["const"] as? String } ?? []
@@ -139,7 +151,9 @@ public enum MCPInput {
 public final class MCPInputContext: @unchecked Sendable {
     private let lock = NSLock()
     private var used = 0
-    public init() {}
+    /// The chat this call belongs to, so its cards show there and nowhere else.
+    public let sessionId: String?
+    public init(sessionId: String? = AgentRunContext.current?.sessionId) { self.sessionId = sessionId }
     func takeSample() -> Bool {
         lock.lock(); defer { lock.unlock() }
         used += 1
@@ -177,7 +191,7 @@ public enum MCPInputResponder {
             let schema = params["requestedSchema"] as? [String: Any]
             if let problem = MCPInput.checkSchema(schema) { throw MCPInputError(code: -32602, message: problem) }
             let message = String((params["message"] as? String ?? "").prefix(2000))
-            let answer = await MCPInputBroker.shared.elicit(server: server, message: message, schema: JSONBox(schema!))
+            let answer = await MCPInputBroker.shared.elicit(server: server, message: message, schema: JSONBox(schema!), sessionId: context.sessionId)
             guard answer.action == "accept" else { return ["action": answer.action] }
             switch MCPInput.cleanContent(schema: schema!, content: answer.content.value) {
             case .success(let content): return ["action": "accept", "content": content]
@@ -188,7 +202,7 @@ public enum MCPInputResponder {
             guard context.takeSample() else {
                 throw MCPInputError(code: -32602, message: "Too many sampling requests in one call (limit \(MCPInput.maxSamples))")
             }
-            guard await MCPInputBroker.shared.confirmSample(server: server, request: request) else {
+            guard await MCPInputBroker.shared.confirmSample(server: server, request: request, sessionId: context.sessionId) else {
                 throw MCPInputError(code: -1, message: "The user declined this request")
             }
             let done = try await MCPInputBroker.shared.complete(request)
@@ -211,6 +225,7 @@ public struct MCPInputRequest: Identifiable {
     public let id: String
     public let server: String
     public let kind: Kind
+    public let sessionId: String?
 }
 
 @MainActor
@@ -225,21 +240,38 @@ public final class MCPInputBroker: ObservableObject {
     /// A run nobody is watching cannot be asked; the request is declined at once.
     private var unattended: Bool { ToolApprovalManager.shared.isUnattended }
 
-    public func elicit(server: String, message: String, schema: JSONBox) async -> ElicitAnswer {
+    public func elicit(server: String, message: String, schema: JSONBox, sessionId: String? = nil) async -> ElicitAnswer {
         if unattended { return ElicitAnswer(action: "decline") }
         let id = UUID().uuidString
-        pending.append(MCPInputRequest(id: id, server: server, kind: .elicit(message: message, fields: MCPInput.fields(from: schema.value))))
-        return await withCheckedContinuation { elicitations[id] = $0 }
+        let request = MCPInputRequest(id: id, server: server, kind: .elicit(message: message, fields: MCPInput.fields(from: schema.value)), sessionId: sessionId)
+        // If the call is cancelled while the card is up, the card goes away and the call is released.
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled { continuation.resume(returning: ElicitAnswer(action: "cancel")); return }
+                pending.append(request)
+                elicitations[id] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor in self.resolveElicitation(id: id, action: "cancel") }
+        }
     }
 
-    public func confirmSample(server: String, request: MCPInput.SamplingRequest) async -> Bool {
+    public func confirmSample(server: String, request: MCPInput.SamplingRequest, sessionId: String? = nil) async -> Bool {
         if unattended { return false }
         let id = UUID().uuidString
-        pending.append(MCPInputRequest(id: id, server: server, kind: .sample(
+        let card = MCPInputRequest(id: id, server: server, kind: .sample(
             system: request.system, messages: request.messages.map { "\($0.role): \(String($0.text.prefix(4000)))" },
             maxTokens: request.maxTokens
-        )))
-        return await withCheckedContinuation { samples[id] = $0 }
+        ), sessionId: sessionId)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled { continuation.resume(returning: false); return }
+                pending.append(card)
+                samples[id] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor in self.resolveSample(id: id, allowed: false) }
+        }
     }
 
     public func resolveElicitation(id: String, action: String, content: [String: Any] = [:]) {
@@ -252,13 +284,13 @@ public final class MCPInputBroker: ObservableObject {
         samples.removeValue(forKey: id)?.resume(returning: allowed)
     }
 
-    /// For when a run is cancelled, so no continuation is left dangling.
-    public func cancelAll() {
-        pending.removeAll()
-        let e = elicitations, s = samples
-        elicitations = [:]; samples = [:]
-        for (_, c) in e { c.resume(returning: ElicitAnswer(action: "cancel")) }
-        for (_, c) in s { c.resume(returning: false) }
+    /// For when a run is stopped: cards of that chat (or every card, when no chat is named) are cleared and their calls released.
+    public func cancelAll(sessionId: String? = nil) {
+        let doomed = pending.filter { sessionId == nil || $0.sessionId == nil || $0.sessionId == sessionId }.map(\.id)
+        for id in doomed {
+            if elicitations[id] != nil { resolveElicitation(id: id, action: "cancel") }
+            else { resolveSample(id: id, allowed: false) }
+        }
     }
 
     /// Runs the request on the model the user has selected, with no tools.

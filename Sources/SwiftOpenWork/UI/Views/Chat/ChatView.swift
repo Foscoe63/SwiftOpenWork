@@ -63,7 +63,7 @@ public struct ChatView: View {
 
             // Composer Dock
             VStack(spacing: 8) {
-                MCPInputCardsView()
+                MCPInputCardsView(sessionId: appState.currentSessionId)
                 PlanModeBanner(appState: appState)
                 SessionTodosBar(appState: appState)
                 TokenStatsBar(appState: appState)

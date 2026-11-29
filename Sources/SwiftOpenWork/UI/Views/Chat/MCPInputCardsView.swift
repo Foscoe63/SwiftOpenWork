@@ -5,10 +5,13 @@ import SwiftOpenWorkEngine
 public struct MCPInputCardsView: View {
     @ObservedObject private var broker = MCPInputBroker.shared
 
-    public init() {}
+    /// Only this chat's cards (and cards from runs with no chat) are shown.
+    private let sessionId: String?
+
+    public init(sessionId: String? = nil) { self.sessionId = sessionId }
 
     public var body: some View {
-        ForEach(broker.pending) { request in
+        ForEach(broker.pending.filter { $0.sessionId == nil || sessionId == nil || $0.sessionId == sessionId }) { request in
             switch request.kind {
             case .elicit(let message, let fields):
                 ElicitationCard(request: request, message: message, fields: fields)

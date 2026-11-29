@@ -129,4 +129,40 @@ final class MCPInputTests: XCTestCase {
         let allowed = await asked.value
         XCTAssertFalse(allowed)
     }
+
+    func testIntegerOutOfRangeIsRefusedNotTrapped() {
+        let schema: [String: Any] = ["type": "object", "properties": ["n": ["type": "integer"]]]
+        if case .success = MCPInput.cleanContent(schema: schema, content: ["n": "1e30"]) { XCTFail("1e30 is not an Int") }
+        if case .success(let ok) = MCPInput.cleanContent(schema: schema, content: ["n": "42"]) { XCTAssertEqual(ok["n"] as? Int, 42) } else { XCTFail("42 is fine") }
+    }
+
+    func testBooleanDefaultTrueReadsAsTrue() throws {
+        let json = try JSONSerialization.jsonObject(with: Data(#"{"type":"object","properties":{"b":{"type":"boolean","default":true},"c":{"type":"boolean","default":false},"s":{"type":"string","default":"x"}}}"#.utf8)) as! [String: Any]
+        let fields = Dictionary(uniqueKeysWithValues: MCPInput.fields(from: json).map { ($0.key, $0.defaultValue) })
+        XCTAssertEqual(fields["b"], "true")
+        XCTAssertEqual(fields["c"], "false")
+        XCTAssertEqual(fields["s"], "x")
+    }
+
+    @MainActor func testCardsBelongToTheirChatAndStopOnlyClearsThatChat() async {
+        let a = Task { @MainActor in await MCPInputBroker.shared.confirmSample(server: "s", request: sample(), sessionId: "A") }
+        let b = Task { @MainActor in await MCPInputBroker.shared.confirmSample(server: "s", request: sample(), sessionId: "B") }
+        for _ in 0..<200 where MCPInputBroker.shared.pending.count < 2 { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(Set(MCPInputBroker.shared.pending.compactMap(\.sessionId)), ["A", "B"])
+        MCPInputBroker.shared.cancelAll(sessionId: "A")
+        let allowedA = await a.value
+        XCTAssertFalse(allowedA)
+        XCTAssertEqual(MCPInputBroker.shared.pending.compactMap(\.sessionId), ["B"])
+        MCPInputBroker.shared.cancelAll()
+        _ = await b.value
+    }
+
+    @MainActor func testCancellingTheCallReleasesItsCard() async {
+        let asked = Task { @MainActor in await MCPInputBroker.shared.confirmSample(server: "s", request: sample()) }
+        for _ in 0..<200 where MCPInputBroker.shared.pending.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+        asked.cancel()
+        let allowed = await asked.value
+        XCTAssertFalse(allowed)
+        XCTAssertTrue(MCPInputBroker.shared.pending.isEmpty)
+    }
 }
