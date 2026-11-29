@@ -497,7 +497,7 @@ public enum SubAgentExecutor {
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lastText = text }
 
                 if pending.isEmpty, checksEnabled, canCheck, !finalStep, completionNudges < CompletionCheck.maxNudges,
-                   let problem = CompletionCheck.problem(log: completionLog, request: objective, finalText: text) {
+                   let problem = CompletionCheck.problem(log: completionLog, request: objective, finalText: text, workspacePath: effectiveWorkspace.folderPath) {
                     completionNudges += 1
                     messages.append(ChatMessage(role: .assistant, content: text))
                     messages.append(ChatMessage(role: .user, content: "[System Command]: " + problem))

@@ -101,8 +101,10 @@ final class DeepReviewFollowUpTests: XCTestCase {
     // MARK: - Deferred MCP schemas (#14)
 
     func testManyMCPToolsAreDeferredAndFoundByKeyword() {
-        XCTAssertFalse(MCPToolSearch.shouldDefer(toolCount: 12))
-        XCTAssertTrue(MCPToolSearch.shouldDefer(toolCount: 13))
+        let small = (0..<30).map { tool("mcp__s__t\($0)", "Tiny") }
+        XCTAssertFalse(MCPToolSearch.shouldDefer(tools: small), "many tiny tools stay under the token budget")
+        let heavy = (0..<4).map { tool("mcp__h__t\($0)", String(repeating: "A long description of what this does. ", count: 120)) }
+        XCTAssertTrue(MCPToolSearch.shouldDefer(tools: heavy), "a few large schemas exceed it")
         let tools = [
             tool("mcp__gh__create_issue", "Create an issue in a repository"),
             tool("mcp__gh__list_issues", "List issues"),
