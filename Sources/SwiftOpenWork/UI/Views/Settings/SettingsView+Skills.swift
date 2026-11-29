@@ -655,13 +655,25 @@ extension SettingsView {
             label = "idle"
             color = .secondary
         }
-        return Text(label)
-            .font(.system(size: 9.5, weight: .semibold))
-            .foregroundColor(color)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1.5)
-            .background(color.opacity(0.12))
-            .cornerRadius(4)
+        let capability = MCPCapability.evaluate(config: mcp, report: report)
+        return HStack(spacing: 4) {
+            Text(label)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundColor(color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1.5)
+                .background(color.opacity(0.12))
+                .cornerRadius(4)
+            ForEach([("Configured", capability.configured), ("Effective", capability.effective), ("Callable", capability.callable)], id: \.0) { step in
+                Text("\(step.1 ? "✓" : "–") \(step.0)")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(step.1 ? .green : .secondary)
+            }
+            Text(capability.callable ? "\(capability.usableTools) of \(capability.totalTools) tools" : capability.reason)
+                .font(.system(size: 9.5))
+                .foregroundColor(.secondary)
+        }
+        .help("Configured: set up. Effective: nothing in settings or credentials blocks it. Callable: running with at least one tool the model can use.")
     }
 
     func refreshMcpStatus(probe: Bool) {
