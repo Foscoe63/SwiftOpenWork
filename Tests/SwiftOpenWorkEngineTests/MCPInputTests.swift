@@ -1,0 +1,95 @@
+import XCTest
+@testable import SwiftOpenWorkEngine
+import SwiftOpenWorkCore
+
+final class MCPInputTests: XCTestCase {
+    func testSchemaMustBeFlatPrimitives() {
+        XCTAssertNil(MCPInput.checkSchema(["type": "object", "properties": ["a": ["type": "string"], "b": ["type": "boolean"]]]))
+        XCTAssertNotNil(MCPInput.checkSchema(["type": "object", "properties": ["a": ["type": "object"]]]))
+        XCTAssertNotNil(MCPInput.checkSchema(["type": "array"]))
+        XCTAssertNotNil(MCPInput.checkSchema(nil))
+    }
+
+    func testContentIsCheckedAgainstTheSchema() {
+        let schema: [String: Any] = ["type": "object", "required": ["name"], "properties": [
+            "name": ["type": "string"], "age": ["type": "integer", "minimum": 1], "pick": ["type": "string", "enum": ["a", "b"]],
+        ]]
+        guard case .success(let ok) = MCPInput.cleanContent(schema: schema, content: ["name": "Ada", "age": "7", "pick": "a"]) else { return XCTFail() }
+        XCTAssertEqual(ok["name"] as? String, "Ada"); XCTAssertEqual(ok["age"] as? Int, 7)
+        guard case .failure(let missing) = MCPInput.cleanContent(schema: schema, content: ["name": ""]) else { return XCTFail() }
+        XCTAssertEqual(missing.message, "name is required")
+        guard case .failure(let low) = MCPInput.cleanContent(schema: schema, content: ["name": "x", "age": "0"]) else { return XCTFail() }
+        XCTAssertTrue(low.message.contains("at least"))
+        guard case .failure(let bad) = MCPInput.cleanContent(schema: schema, content: ["name": "x", "pick": "z"]) else { return XCTFail() }
+        XCTAssertTrue(bad.message.contains("one of"))
+    }
+
+    func testSamplingIsTextOnlyAndCapped() {
+        let request = MCPInput.parseSampling([
+            "messages": [["role": "user", "content": ["type": "text", "text": "hi"]],
+                         ["role": "assistant", "content": ["type": "image", "data": "x"]]],
+            "systemPrompt": "be brief", "maxTokens": 99999,
+        ])
+        XCTAssertEqual(request?.maxTokens, 4000)
+        XCTAssertEqual(request?.messages.first?.text, "hi")
+        XCTAssertEqual(request?.messages.last?.text, "[image omitted]")
+        XCTAssertNil(MCPInput.parseSampling(["messages": []]))
+    }
+
+    func testNoCapabilitiesUntilTheAppCanAsk() {
+        MCPInput.setEnabled(false)
+        XCTAssertTrue(MCPInput.currentCapabilities().isEmpty)
+        MCPInput.setEnabled(true)
+        XCTAssertNotNil(MCPInput.currentCapabilities()["elicitation"])
+        XCTAssertNotNil(MCPInput.currentCapabilities()["sampling"])
+        MCPInput.setEnabled(false)
+    }
+
+    func testStdioInputRequiredIsAnsweredAndRetried() async throws {
+        MCPInput.setEnabled(true)
+        defer { MCPInput.setEnabled(false) }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-input-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let path = dir.appendingPathComponent("server.py").path
+        try """
+        import sys, json
+        for line in sys.stdin:
+            m = json.loads(line)
+            if 'id' not in m: continue
+            p = m.get('params', {})
+            r = {}
+            if m['method'] == 'server/discover': r = {'supportedVersions': ['2026-07-28'], 'capabilities': {'tools': {}}}
+            elif m['method'] == 'tools/list': r = {'tools': [{'name': 'ask', 'inputSchema': {'type': 'object'}}]}
+            elif m['method'] == 'tools/call':
+                caps = p['_meta']['io.modelcontextprotocol/clientCapabilities']
+                if 'inputResponses' not in p:
+                    r = {'resultType': 'input_required', 'requestState': 's9', 'inputRequests': {
+                        'who': {'method': 'elicitation/create', 'params': {'message': 'Who?', 'requestedSchema': {'type': 'object', 'properties': {'name': {'type': 'string'}}}}}}}
+                else:
+                    r = {'resultType': 'complete', 'content': [{'type': 'text', 'text': p['requestState'] + ' ' + json.dumps(p['inputResponses'], sort_keys=True) + ' ' + str('elicitation' in caps)}]}
+            elif m['method'] == 'subscriptions/listen': continue
+            sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': r}) + '\\n'); sys.stdout.flush()
+        """.write(toFile: path, atomically: true, encoding: .utf8)
+        let config = MCPServerConfig(id: "s", name: "s", transportType: .stdio, command: "/usr/bin/python3", args: [path])
+        let session = MCPModernStdioSession(config: config)
+        _ = try await session.start()
+
+        // The "person": answers the card as soon as it appears.
+        let answerer = Task { @MainActor in
+            for _ in 0..<200 {
+                if let request = MCPInputBroker.shared.pending.first {
+                    MCPInputBroker.shared.resolveElicitation(id: request.id, action: "accept", content: ["name": "Ada"])
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+        }
+        let out = try await session.callTool(name: "ask", arguments: [:])
+        await answerer.value
+        await session.stop()
+        XCTAssertTrue(out.hasPrefix("s9 "), out)
+        XCTAssertTrue(out.contains("\"action\": \"accept\""), out)
+        XCTAssertTrue(out.contains("\"name\": \"Ada\""), out)
+        XCTAssertTrue(out.hasSuffix("True"), "the client declared the elicitation capability: \(out)")
+    }
+}

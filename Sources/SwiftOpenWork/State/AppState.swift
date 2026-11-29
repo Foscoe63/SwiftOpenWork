@@ -289,6 +289,7 @@ public final class AppState: ObservableObject {
         refreshPullRequest()
         applyLocalAPISettings()
         EngineHosting.host = self
+        MCPInput.setEnabled(true) // the chat can now show connector questions and model requests
         configureMods()
         recoverInterruptedAutomationRuns()
         recoverInterruptedLoops()

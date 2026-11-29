@@ -17,6 +17,7 @@ public actor MCPSDKSession {
 
     /// Called when the server says its tool list changed (`notifications/tools/list_changed`).
     private var onToolsChanged: (@Sendable () -> Void)?
+    private var inputContext: InputContextBox?
 
     public init(config: MCPServerConfig) {
         self.config = config
@@ -157,7 +158,14 @@ public actor MCPSDKSession {
         let inputFD = FileDescriptor(rawValue: outPipe.fileHandleForReading.fileDescriptor)
         let outputFD = FileDescriptor(rawValue: inPipe.fileHandleForWriting.fileDescriptor)
         let transport = StdioTransport(input: inputFD, output: outputFD)
-        let client = Client(name: "SwiftOpenWork", version: "1.0.0")
+        let askable = !MCPInput.currentCapabilities().isEmpty
+        let client = Client(
+            name: "SwiftOpenWork", version: "1.0.0",
+            capabilities: askable
+                ? Client.Capabilities(sampling: .init(), elicitation: .init(form: .init()))
+                : Client.Capabilities()
+        )
+        if askable { await installInputHandlers(on: client) }
         do {
             let initialized = try await client.connect(transport: transport)
             serverInstructions = initialized.instructions
@@ -199,6 +207,7 @@ public actor MCPSDKSession {
             throw MCPSDKError.notConnected
         }
         let valueArgs = try Self.toValueObject(arguments)
+        inputContext?.begin() // a fresh sampling budget for this call
         // Bounded: a server that never answers used to hold the agent for ever. Raced with a
         // continuation rather than a task group, because the SDK's request does not unwind when
         // cancelled and a group would wait for it.
@@ -253,6 +262,33 @@ public actor MCPSDKSession {
             throw MCPSDKError.toolError(text.isEmpty ? "Tool returned isError" : text)
         }
         return text.isEmpty ? "(no output)" : text
+    }
+
+    /// Older servers ask mid-call, as requests on the connection. The typed SDK parameters are turned
+    /// into JSON, answered by the same code the stateless path uses, and turned back.
+    private func installInputHandlers(on client: Client) async {
+        let name = config.name
+        let box = InputContextBox()
+        inputContext = box
+        await client.withElicitationHandler { params in
+            let dict = try Self.json(params)
+            let reply = try await MCPInputResponder.respond(server: name, method: "elicitation/create", params: dict, context: box.current)
+            return try Self.decode(CreateElicitation.Result.self, from: reply)
+        }
+        await client.withSamplingHandler { params in
+            let dict = try Self.json(params)
+            let reply = try await MCPInputResponder.respond(server: name, method: "sampling/createMessage", params: dict, context: box.current)
+            return try Self.decode(CreateSamplingMessage.Result.self, from: reply)
+        }
+    }
+
+    private static func json<T: Encodable>(_ value: T) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(value)
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, from dict: [String: Any]) throws -> T {
+        try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: dict))
     }
 
     public func stop() async {
@@ -334,4 +370,12 @@ private final class MCPOnceThrowing<T: Sendable>: @unchecked Sendable {
 
     func resume(returning value: T) { take()?.resume(returning: value) }
     func resume(throwing error: Error) { take()?.resume(throwing: error) }
+}
+
+/// The sampling budget of the call in progress, shared with the handlers the SDK client calls.
+final class InputContextBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var context = MCPInputContext()
+    var current: MCPInputContext { lock.lock(); defer { lock.unlock() }; return context }
+    func begin() { lock.lock(); context = MCPInputContext(); lock.unlock() }
 }
