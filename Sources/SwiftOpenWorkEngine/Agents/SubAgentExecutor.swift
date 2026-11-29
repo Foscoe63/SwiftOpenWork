@@ -298,6 +298,11 @@ public enum SubAgentExecutor {
         report and make no further tool calls. Do not ask for confirmation; do not describe \
         what you would do instead of doing it.
 
+        Your reply is the only thing the lead sees, so keep it under 300 words and structured: \
+        (1) Result: what you found or did, in two or three sentences; (2) Evidence: file:line \
+        references or command results that back it; (3) Open questions or risks, or "None". \
+        Do not paste whole files or long logs; point to where they are.
+
         Your budget is \(maxIterations) steps and \(Int(deadlineSeconds / 60)) minutes; when it runs out you are \
         stopped mid-task. Find code with grep before reading it, and read large files in windows \
         with offset and limit — reading whole files is what uses the time up. If the objective is \

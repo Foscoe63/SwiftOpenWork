@@ -203,20 +203,29 @@ public actor MCPSDKSession {
         // continuation rather than a task group, because the SDK's request does not unwind when
         // cancelled and a group would wait for it.
         let seconds = Self.callTimeoutSeconds
-        let (content, isError): ([MCP.Tool.Content], Bool?) = try await withCheckedThrowingContinuation { continuation in
-            let once = MCPOnceThrowing(continuation)
-            Task {
-                do {
-                    let result = try await client.callTool(name: name, arguments: valueArgs)
-                    once.resume(returning: (content: result.content, isError: result.isError))
-                } catch {
-                    once.resume(throwing: error)
+        // A call the caller gave up on (timed out, or the turn was cancelled) is cancelled at the server too
+        // (`notifications/cancelled`), so it stops working on it instead of running to the end unseen.
+        let context = try await client.send(CallTool.request(.init(name: name, arguments: valueArgs)))
+        let requestID = context.requestID
+        let (content, isError, structured): ([MCP.Tool.Content], Bool?, MCP.Value?) = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let once = MCPOnceThrowing(continuation)
+                Task {
+                    do {
+                        let result = try await context.value
+                        once.resume(returning: (content: result.content, isError: result.isError, structured: result.structuredContent))
+                    } catch {
+                        once.resume(throwing: error)
+                    }
+                }
+                Task {
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    try? await client.cancelRequest(requestID, reason: "timed out after \(Int(seconds))s")
+                    once.resume(throwing: MCPSDKError.timedOut(name, Int(seconds)))
                 }
             }
-            Task {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                once.resume(throwing: MCPSDKError.timedOut(name, Int(seconds)))
-            }
+        } onCancel: {
+            Task { try? await client.cancelRequest(requestID, reason: "cancelled by the user") }
         }
         let text = content.compactMap { part -> String? in
             switch part {
@@ -235,6 +244,11 @@ public actor MCPSDKSession {
                 return "[resourceLink \(name) \(uri)]"
             }
         }.joined(separator: "\n")
+        // A server that answers only with structured output (no text blocks) still has to be readable.
+        if text.isEmpty, let structured,
+           let data = try? JSONEncoder().encode(structured), let json = String(data: data, encoding: .utf8) {
+            return json
+        }
         if isError == true {
             throw MCPSDKError.toolError(text.isEmpty ? "Tool returned isError" : text)
         }
