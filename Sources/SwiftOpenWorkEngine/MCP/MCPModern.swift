@@ -199,4 +199,32 @@ public enum MCPModern {
         }
         return (events, rest)
     }
+
+    /// Reads an SSE stream byte by byte and hands each complete event's data to `handle`. `AsyncBytes.lines`
+    /// drops blank lines, and a blank line is what ends an event, so it cannot be used for this.
+    /// `handle` returns true to stop reading.
+    public static func forEachEvent<S: AsyncSequence>(
+        in bytes: S, isolation: isolated (any Actor)? = #isolation, _ handle: (String) async -> Bool
+    ) async throws where S.Element == UInt8 {
+        var line: [UInt8] = []
+        var data: [String] = []
+        for try await byte in bytes {
+            if byte != 10 { line.append(byte); continue }
+            if line.last == 13 { line.removeLast() }
+            let text = String(decoding: line, as: UTF8.self)
+            line.removeAll(keepingCapacity: true)
+            if text.isEmpty {
+                if !data.isEmpty {
+                    let event = data.joined(separator: "\n")
+                    data.removeAll()
+                    if await handle(event) { return }
+                }
+            } else if text.hasPrefix("data:") {
+                var value = String(text.dropFirst(5))
+                if value.hasPrefix(" ") { value.removeFirst() }
+                data.append(value)
+            }
+        }
+        if !data.isEmpty { _ = await handle(data.joined(separator: "\n")) }
+    }
 }

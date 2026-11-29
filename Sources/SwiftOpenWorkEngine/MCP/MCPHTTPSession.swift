@@ -17,7 +17,7 @@ public enum MCPHTTPError: LocalizedError {
         case .auth(let hadCredentials):
             return hadCredentials
                 ? "That server rejected the token — check it is current and has the right scope."
-                : "That server needs you to sign in. Paste an access token in headers/env; SwiftOpenWork cannot yet do a full OAuth sign-in for MCP servers."
+                : "That server needs you to sign in. Use Sign in in the connector's settings, or paste an access token in headers/env."
         case .http(let code, let body):
             if code == 404 || code == 405 {
                 return "HTTP \(code) from the server. It may only speak the older SSE transport, which is not supported; use a Streamable HTTP URL."
@@ -142,7 +142,7 @@ public actor MCPHTTPSession {
         initialized = false
         let params: [String: Any] = [
             "protocolVersion": protocolVersion,
-            "capabilities": [String: Any](),
+            "capabilities": MCPInput.currentCapabilities(),
             "clientInfo": ["name": "SwiftOpenWork", "version": "1.0.0"],
         ]
         let id = takeId()
@@ -191,7 +191,7 @@ public actor MCPHTTPSession {
         var params = base
         var finished: [String: Any]?
         for _ in 0..<8 {
-            let reply = try await request("tools/call", params: params, timeout: 120)
+            let reply = try await request("tools/call", params: params, timeout: 120, context: context)
             guard (reply["resultType"] as? String) == "input_required", isModern else { finished = reply; break }
             let requests = JSONBox(reply["inputRequests"] as? [String: Any] ?? [:])
             let responses = await MCPInputResponder.answers(server: config.name, requests: requests, context: context)
@@ -208,28 +208,40 @@ public actor MCPHTTPSession {
     }
 
     /// One request, with a single reconnect if the server has forgotten the session.
-    private func request(_ method: String, params: [String: Any], timeout: TimeInterval) async throws -> [String: Any] {
+    private func request(
+        _ method: String, params: [String: Any], timeout: TimeInterval, context: MCPInputContext? = nil
+    ) async throws -> [String: Any] {
         do {
-            return try await requestOnce(method, params: params, timeout: timeout)
+            return try await requestOnce(method, params: params, timeout: timeout, context: context)
         } catch MCPHTTPError.sessionExpired {
             try await initialize()
-            return try await requestOnce(method, params: params, timeout: timeout)
+            return try await requestOnce(method, params: params, timeout: timeout, context: context)
         } catch MCPHTTPError.headerMismatch where method == "tools/call" {
             // The tool's header annotations changed under us: re-read the catalog, then try once more.
             _ = try? await listTools()
-            return try await requestOnce(method, params: params, timeout: timeout)
+            return try await requestOnce(method, params: params, timeout: timeout, context: context)
+        } catch MCPHTTPError.auth(let had) where !had {
+            // A signed-in connector whose token was refused: refresh it once and try again.
+            guard await MCPOAuth.shared.refresh(config) != nil else { throw MCPHTTPError.auth(hadCredentials: false) }
+            return try await requestOnce(method, params: params, timeout: timeout, context: context)
         }
     }
 
-    private func requestOnce(_ method: String, params: [String: Any], timeout: TimeInterval) async throws -> [String: Any] {
+    private func requestOnce(
+        _ method: String, params: [String: Any], timeout: TimeInterval, context: MCPInputContext?
+    ) async throws -> [String: Any] {
         if !initialized { try await initialize() }
         let id = takeId()
-        let data: Data, http: HTTPURLResponse
+        let message: [String: Any]
         do {
-            (data, http) = try await post(
-                ["jsonrpc": "2.0", "id": id, "method": method, "params": isModern ? MCPModern.withMeta(params) : params],
-                timeout: timeout
-            )
+            let body: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": isModern ? MCPModern.withMeta(params) : params]
+            if let context, !isModern, method == "tools/call", !MCPInput.currentCapabilities().isEmpty {
+                // An older server may ask a question in the middle of the call, on the response stream.
+                message = try await streamingCall(id: id, body: body, timeout: timeout, context: context)
+            } else {
+                let (data, http) = try await post(body, timeout: timeout)
+                message = try Self.extractResponse(data: data, contentType: http.value(forHTTPHeaderField: "Content-Type"), id: id)
+            }
         } catch {
             // A request we gave up on (timed out, or the turn was cancelled) is cancelled at the server too,
             // so it stops working on it. Best effort: the notification itself may not get through.
@@ -244,12 +256,63 @@ public actor MCPHTTPSession {
             }
             throw error
         }
-        let message = try Self.extractResponse(data: data, contentType: http.value(forHTTPHeaderField: "Content-Type"), id: id)
         if let error = message["error"] as? [String: Any] {
             if (error["code"] as? Int) == MCPModern.headerMismatch { throw MCPHTTPError.headerMismatch }
             throw MCPHTTPError.rpc("MCP Error from '\(config.name)': \(error["message"] as? String ?? "\(error)")")
         }
         return message["result"] as? [String: Any] ?? [:]
+    }
+
+    /// A legacy `tools/call` whose reply may be an event stream carrying requests from the server
+    /// (`elicitation/create`, `sampling/createMessage`, `ping`). Each is answered with a separate POST.
+    private func streamingCall(id: Int, body: [String: Any], timeout: TimeInterval, context: MCPInputContext) async throws -> [String: Any] {
+        guard let url = URL(string: config.url), !config.url.isEmpty else { throw MCPHTTPError.badURL(config.url) }
+        await refreshAuth()
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = max(timeout, 300)
+        applyHeaders(to: &request)
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (bytes, response) = try await urlSession.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw MCPHTTPError.malformed("no HTTP response") }
+        guard (200...299).contains(http.statusCode) else {
+            var data = Data()
+            for try await byte in bytes { data.append(byte); if data.count >= 4096 { break } }
+            try check(http, data)
+            throw MCPHTTPError.http(http.statusCode, "")
+        }
+        let contentType = http.value(forHTTPHeaderField: "Content-Type")
+        guard contentType?.lowercased().contains("text/event-stream") == true else {
+            var data = Data()
+            for try await byte in bytes { data.append(byte) }
+            return try Self.extractResponse(data: data, contentType: contentType, id: id)
+        }
+        let server = config.name
+        var answer: JSONBox?
+        try await MCPModern.forEachEvent(in: bytes) { event in
+            guard let payload = event.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else { return false }
+            if let method = object["method"] as? String {
+                guard let requestId = object["id"] else { return false } // a notification
+                if method == "ping" { await self.reply(id: requestId, response: ["result": [String: Any]()]); return false }
+                let responses = await MCPInputResponder.answers(server: server, requests: JSONBox(["r": object]), context: context)
+                let one = responses.value["r"] as? [String: Any] ?? [:]
+                await self.reply(id: requestId, response: one["error"] != nil ? one : ["result": one])
+                return false
+            }
+            guard object["result"] != nil || object["error"] != nil else { return false }
+            let matches = (object["id"] as? Int) == id || Int(object["id"] as? String ?? "") == id
+            if matches { answer = JSONBox(object); return true }
+            return false
+        }
+        guard let answer else { throw MCPHTTPError.malformed("the event stream had no reply to request \(id)") }
+        return answer.value
+    }
+
+    private func reply(id: Any, response: [String: Any]) async {
+        var message: [String: Any] = ["jsonrpc": "2.0", "id": id]
+        for (key, value) in response { message[key] = value }
+        _ = try? await post(message, timeout: 15)
     }
 
     // MARK: - subscriptions/listen
@@ -270,22 +333,16 @@ public actor MCPHTTPSession {
                 var request = URLRequest(url: url)
                 request.httpMethod = "POST"
                 request.timeoutInterval = 3600
+                await self.refreshAuth()
                 await self.applyListenHeaders(&request)
                 request.httpBody = try? JSONSerialization.data(withJSONObject: body)
                 do {
                     let (bytes, response) = try await self.urlSession.bytes(for: request)
                     guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
                     delay = 1_000_000_000
-                    var buffer = ""
-                    for try await line in bytes.lines {
-                        buffer += line + "\n"
-                        if line.isEmpty {
-                            let drained = MCPModern.drainSSE(buffer)
-                            buffer = drained.rest
-                            for event in drained.events where Self.isToolsChanged(event) {
-                                await self.notifyToolsChanged()
-                            }
-                        }
+                    try await MCPModern.forEachEvent(in: bytes) { event in
+                        if Self.isToolsChanged(event) { await self.notifyToolsChanged() }
+                        return false
                     }
                 } catch {
                     if Task.isCancelled { return }
@@ -326,6 +383,9 @@ public actor MCPHTTPSession {
            let token = config.env["MCP_TOKEN"] ?? config.env["token"] ?? config.env["TOKEN"], !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        if request.value(forHTTPHeaderField: "Authorization") == nil, let oauthBearer {
+            request.setValue(oauthBearer, forHTTPHeaderField: "Authorization")
+        }
         if isModern {
             // Stateless: no session id; the version, method and mirrored parameters ride in headers.
             for (key, value) in modernHeaders { request.setValue(value, forHTTPHeaderField: key) }
@@ -336,6 +396,12 @@ public actor MCPHTTPSession {
     }
 
     private var modernHeaders: [String: String] = [:]
+    /// The bearer token from a sign-in, when the connector has one and no token was pasted.
+    private var oauthBearer: String?
+
+    private func refreshAuth() async {
+        oauthBearer = hadCredentials ? nil : await MCPOAuth.shared.bearer(for: config)
+    }
     /// The JSON-RPC error code of the last non-2xx reply, when its body had one.
     private var lastErrorCode: Int?
 
@@ -358,6 +424,7 @@ public actor MCPHTTPSession {
             let schema = (params["name"] as? String).flatMap { toolSchemas[$0] }
             modernHeaders = MCPModern.requestHeaders(method: method, params: params, inputSchema: schema)
         }
+        await refreshAuth()
         applyHeaders(to: &request)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -365,9 +432,15 @@ public actor MCPHTTPSession {
         guard let http = response as? HTTPURLResponse else {
             throw MCPHTTPError.malformed("no HTTP response")
         }
+        try check(http, data)
+        return (data, http)
+    }
+
+    /// Throws for a non-2xx reply.
+    private func check(_ http: HTTPURLResponse, _ data: Data) throws {
         switch http.statusCode {
         case 200...299:
-            return (data, http)
+            return
         case 401, 403:
             throw MCPHTTPError.auth(hadCredentials: hadCredentials)
         case 404 where sessionId != nil:

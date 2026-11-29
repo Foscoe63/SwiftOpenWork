@@ -307,6 +307,9 @@ public struct McpServerEditModalView: View {
     @State private var newEnvKey: String = ""
     @State private var newEnvValue: String = ""
     @State private var newEnvSecret: Bool = false
+    @State private var oauthSignedIn = false
+    @State private var oauthBusy = false
+    @State private var oauthMessage = ""
 
     // Fields this form does not expose, kept so saving cannot silently reset them.
     private let preservedHeaders: [String: String]
@@ -496,7 +499,54 @@ public struct McpServerEditModalView: View {
                 .font(.system(size: 11.5, weight: .semibold))
             TextField(transportType == .httpSse ? "http://127.0.0.1:8000/sse" : "ws://127.0.0.1:9000", text: $url)
                 .textFieldStyle(.roundedBorder)
+            if transportType == .httpSse {
+                oauthRow
+                if !oauthMessage.isEmpty {
+                    Text(oauthMessage).font(.system(size: 10.5)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
+    }
+
+    /// The connector as it is being edited, for signing in before it is saved.
+    private var oauthConfig: MCPServerConfig {
+        var envDict: [String: String] = [:]
+        for item in envList { envDict[item.key] = item.value }
+        return MCPServerConfig(id: serverId, name: name, transportType: transportType, url: url.trimmingCharacters(in: .whitespaces), headers: preservedHeaders, env: envDict)
+    }
+
+    private var oauthRow: some View {
+        HStack(spacing: 8) {
+            if oauthSignedIn {
+                Label("Signed in", systemImage: "checkmark.seal.fill").font(.system(size: 11)).foregroundColor(.green)
+                Button("Sign out") {
+                    let config = oauthConfig
+                    Task { await MCPOAuth.shared.signOut(config); oauthSignedIn = false; oauthMessage = "" }
+                }
+            } else if oauthBusy {
+                ProgressView().controlSize(.small)
+                Text("Waiting for the browser…").font(.system(size: 11)).foregroundColor(.secondary)
+                Button("Cancel") { let config = oauthConfig; Task { await MCPOAuth.shared.cancel(config) } }
+            } else {
+                Button("Sign in…") {
+                    let config = oauthConfig
+                    oauthBusy = true; oauthMessage = ""
+                    Task {
+                        do {
+                            try await MCPOAuth.shared.signIn(config) { url in await MainActor.run { NSWorkspace.shared.open(url) } }
+                            oauthSignedIn = true
+                        } catch {
+                            oauthMessage = error.localizedDescription
+                        }
+                        oauthBusy = false
+                    }
+                }
+                .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty)
+                Text("For servers that ask you to sign in with your account").font(.system(size: 10.5)).foregroundColor(.secondary)
+            }
+        }
+        .task(id: url) { oauthSignedIn = await MCPOAuth.shared.isSignedIn(oauthConfig) }
+        .padding(.top, 2)
     }
 
     // Environment Variables Table
