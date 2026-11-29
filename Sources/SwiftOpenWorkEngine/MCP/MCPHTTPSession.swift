@@ -8,6 +8,7 @@ public enum MCPHTTPError: LocalizedError {
     case rpc(String)
     case malformed(String)
     case sessionExpired
+    case headerMismatch
 
     public var errorDescription: String? {
         switch self {
@@ -29,6 +30,8 @@ public enum MCPHTTPError: LocalizedError {
             return "Unexpected response from the server: \(what)"
         case .sessionExpired:
             return "The server's session expired."
+        case .headerMismatch:
+            return "The server rejected the request headers (they did not match the request body)."
         }
     }
 }
@@ -49,6 +52,11 @@ public actor MCPHTTPSession {
     public private(set) var serverInstructions: String?
     private var initialized = false
     private var nextId = 1
+    /// True once the server has answered `server/discover`: no handshake, no session, `_meta` on every request.
+    public private(set) var isModern = false
+    private var toolSchemas: [String: [String: Any]] = [:]
+    private var onToolsChanged: (@Sendable () -> Void)?
+    private var listenTask: Task<Void, Never>?
     private let urlSession: URLSession
 
     public init(config: MCPServerConfig, urlSession: URLSession? = nil) {
@@ -66,12 +74,59 @@ public actor MCPHTTPSession {
 
     @discardableResult
     public func start() async throws -> [MCPToolDefinition] {
-        try await initialize()
-        return try await listTools()
+        do {
+            try await negotiate()
+        } catch is MCPModern.LegacyServer {
+            isModern = false
+            try await initialize()
+        }
+        let tools = try await listTools()
+        if isModern { startListening() }
+        return tools
+    }
+
+    public func setToolsChanged(_ handler: @escaping @Sendable () -> Void) {
+        onToolsChanged = handler
+    }
+
+    /// Ask a stateless server what it supports. Anything that is not a modern answer means an older
+    /// server, which the caller then talks to with `initialize`.
+    private func negotiate() async throws {
+        isModern = true
+        let id = takeId()
+        let data: Data, http: HTTPURLResponse
+        do {
+            (data, http) = try await post(
+                ["jsonrpc": "2.0", "id": id, "method": "server/discover", "params": ["_meta": MCPModern.meta()]],
+                timeout: 20
+            )
+        } catch MCPHTTPError.http(let status, _) where MCPModern.shouldFallBack(status: status, errorCode: lastErrorCode) {
+            throw MCPModern.LegacyServer()
+        }
+        let message = try Self.extractResponse(data: data, contentType: http.value(forHTTPHeaderField: "Content-Type"), id: id)
+        if let error = message["error"] as? [String: Any] {
+            let code = error["code"] as? Int
+            if code == MCPModern.unsupportedVersion {
+                // The server names the versions it does speak; if ours is not among them it is an older server.
+                throw MCPModern.LegacyServer()
+            }
+            if MCPModern.isModernError(code) {
+                throw MCPHTTPError.rpc("MCP discover failed: \(error["message"] as? String ?? "\(error)")")
+            }
+            throw MCPModern.LegacyServer()
+        }
+        guard let result = message["result"] as? [String: Any], let found = MCPModern.parseDiscover(result) else {
+            throw MCPModern.LegacyServer()
+        }
+        protocolVersion = MCPModern.version
+        serverInstructions = found.instructions
+        initialized = true
     }
 
     public func stop() async {
-        guard let sessionId, let url = URL(string: config.url) else { return }
+        listenTask?.cancel()
+        listenTask = nil
+        guard !isModern, let sessionId, let url = URL(string: config.url) else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         request.timeoutInterval = 3
@@ -119,11 +174,14 @@ public actor MCPHTTPSession {
             let result = try await request("tools/list", params: params, timeout: 20)
             for entry in (result["tools"] as? [[String: Any]]) ?? [] {
                 tools.append(MCPToolDefinition.fromToolsListEntry(entry))
+                if let name = entry["name"] as? String, let schema = entry["inputSchema"] as? [String: Any] {
+                    toolSchemas[name] = schema
+                }
             }
             cursor = (result["nextCursor"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             pages += 1
         } while cursor != nil && pages < 20
-        return tools
+        return isModern ? MCPModern.usable(tools) : tools
     }
 
     /// The text the model should see, or an "Error: …" string when the tool reported `isError`.
@@ -143,6 +201,10 @@ public actor MCPHTTPSession {
         } catch MCPHTTPError.sessionExpired {
             try await initialize()
             return try await requestOnce(method, params: params, timeout: timeout)
+        } catch MCPHTTPError.headerMismatch where method == "tools/call" {
+            // The tool's header annotations changed under us: re-read the catalog, then try once more.
+            _ = try? await listTools()
+            return try await requestOnce(method, params: params, timeout: timeout)
         }
     }
 
@@ -152,13 +214,15 @@ public actor MCPHTTPSession {
         let data: Data, http: HTTPURLResponse
         do {
             (data, http) = try await post(
-                ["jsonrpc": "2.0", "id": id, "method": method, "params": params], timeout: timeout
+                ["jsonrpc": "2.0", "id": id, "method": method, "params": isModern ? MCPModern.withMeta(params) : params],
+                timeout: timeout
             )
         } catch {
             // A request we gave up on (timed out, or the turn was cancelled) is cancelled at the server too,
             // so it stops working on it. Best effort: the notification itself may not get through.
             let gaveUp = error is CancellationError || (error as? URLError)?.code == .timedOut || (error as? URLError)?.code == .cancelled
-            if gaveUp {
+            // Stateless HTTP: giving up closes the response stream, which is the cancellation.
+            if gaveUp && !isModern {
                 let reason = error is CancellationError || (error as? URLError)?.code == .cancelled ? "cancelled by the user" : "timed out"
                 _ = try? await post([
                     "jsonrpc": "2.0", "method": "notifications/cancelled",
@@ -169,9 +233,67 @@ public actor MCPHTTPSession {
         }
         let message = try Self.extractResponse(data: data, contentType: http.value(forHTTPHeaderField: "Content-Type"), id: id)
         if let error = message["error"] as? [String: Any] {
+            if (error["code"] as? Int) == MCPModern.headerMismatch { throw MCPHTTPError.headerMismatch }
             throw MCPHTTPError.rpc("MCP Error from '\(config.name)': \(error["message"] as? String ?? "\(error)")")
         }
         return message["result"] as? [String: Any] ?? [:]
+    }
+
+    // MARK: - subscriptions/listen
+
+    /// Replaces the old GET stream: one long-lived request naming the notifications we want. When the
+    /// tool list changes the caller is told, and the stream is reopened if it drops.
+    private func startListening() {
+        listenTask?.cancel()
+        guard let url = URL(string: config.url) else { return }
+        listenTask = Task { [weak self] in
+            var delay: UInt64 = 1_000_000_000
+            while !Task.isCancelled {
+                guard let self else { return }
+                let body: [String: Any] = [
+                    "jsonrpc": "2.0", "id": await self.takeId(), "method": "subscriptions/listen",
+                    "params": MCPModern.withMeta(["filter": ["toolsListChanged": true]]),
+                ]
+                var request = URLRequest(url: url)
+                request.httpMethod = "POST"
+                request.timeoutInterval = 3600
+                await self.applyListenHeaders(&request)
+                request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+                do {
+                    let (bytes, response) = try await self.urlSession.bytes(for: request)
+                    guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+                    delay = 1_000_000_000
+                    var buffer = ""
+                    for try await line in bytes.lines {
+                        buffer += line + "\n"
+                        if line.isEmpty {
+                            let drained = MCPModern.drainSSE(buffer)
+                            buffer = drained.rest
+                            for event in drained.events where Self.isToolsChanged(event) {
+                                await self.notifyToolsChanged()
+                            }
+                        }
+                    }
+                } catch {
+                    if Task.isCancelled { return }
+                }
+                try? await Task.sleep(nanoseconds: delay)
+                delay = min(delay * 2, 30_000_000_000)
+            }
+        }
+    }
+
+    private func applyListenHeaders(_ request: inout URLRequest) {
+        modernHeaders = MCPModern.requestHeaders(method: "subscriptions/listen", params: [:])
+        applyHeaders(to: &request)
+    }
+
+    private func notifyToolsChanged() { onToolsChanged?() }
+
+    nonisolated static func isToolsChanged(_ event: String) -> Bool {
+        guard let data = event.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return object["method"] as? String == "notifications/tools/list_changed"
     }
 
     private func takeId() -> Int {
@@ -191,9 +313,18 @@ public actor MCPHTTPSession {
            let token = config.env["MCP_TOKEN"] ?? config.env["token"] ?? config.env["TOKEN"], !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        if isModern {
+            // Stateless: no session id; the version, method and mirrored parameters ride in headers.
+            for (key, value) in modernHeaders { request.setValue(value, forHTTPHeaderField: key) }
+            return
+        }
         if initialized { request.setValue(protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version") }
         if let sessionId { request.setValue(sessionId, forHTTPHeaderField: "Mcp-Session-Id") }
     }
+
+    private var modernHeaders: [String: String] = [:]
+    /// The JSON-RPC error code of the last non-2xx reply, when its body had one.
+    private var lastErrorCode: Int?
 
     private var hadCredentials: Bool {
         config.headers.keys.contains { $0.caseInsensitiveCompare("Authorization") == .orderedSame }
@@ -209,6 +340,11 @@ public actor MCPHTTPSession {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
+        if isModern, let method = body["method"] as? String {
+            let params = body["params"] as? [String: Any] ?? [:]
+            let schema = (params["name"] as? String).flatMap { toolSchemas[$0] }
+            modernHeaders = MCPModern.requestHeaders(method: method, params: params, inputSchema: schema)
+        }
         applyHeaders(to: &request)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -225,6 +361,9 @@ public actor MCPHTTPSession {
             // A session id was issued and is now unknown: the server restarted or expired it.
             throw MCPHTTPError.sessionExpired
         default:
+            lastErrorCode = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])
+                .flatMap { $0["error"] as? [String: Any] }.flatMap { $0["code"] as? Int }
+            if lastErrorCode == MCPModern.headerMismatch { throw MCPHTTPError.headerMismatch }
             let snippet = String(decoding: data.prefix(200), as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             throw MCPHTTPError.http(http.statusCode, snippet)

@@ -611,7 +611,7 @@ public actor MCPClientManager {
     }
     private var serverStatus: [String: MCPServerStatus] = [:]
     private var serverErrors: [String: String] = [:]
-    private var sdkSessions: [String: MCPSDKSession] = [:]
+    private var sdkSessions: [String: any MCPStdioSession] = [:]
     private var httpSessions: [String: MCPHTTPSession] = [:]
     /// Bumps on each start/stop so a late connect after timeout cannot mark the server running.
     private var startGenerations: [String: Int] = [:]
@@ -1147,8 +1147,11 @@ public actor MCPClientManager {
 
     /// Re-read a server's tool list after it announced a change.
     func refreshDiscoveredTools(serverId: String) async {
-        guard let session = sdkSessions[serverId], let tools = try? await session.refreshTools() else { return }
-        discoveredTools[serverId] = tools
+        if let session = sdkSessions[serverId], let tools = try? await session.refreshTools() {
+            discoveredTools[serverId] = tools
+        } else if let session = httpSessions[serverId], let tools = try? await session.listTools() {
+            discoveredTools[serverId] = tools
+        }
     }
 
     /// `resources/*` and `prompts/*` on a server run through the SDK. nil when the server is not.
@@ -1182,15 +1185,27 @@ public actor MCPClientManager {
 
         // Prefer the official MCP Swift SDK (Radiant parity); fall back to hand-rolled pipes.
         do {
-            let session = MCPSDKSession(config: config)
+            // Stateless protocol first: `server/discover` tells the eras apart. An older server
+            // makes that session stop itself and throw, and we start it again with the handshake.
+            var session: any MCPStdioSession = MCPModernStdioSession(config: config)
             // Register BEFORE connect so a timeout can kill a hung handshake.
             sdkSessions[config.id] = session
             // Tool catalogs used to refresh only on restart; servers announce changes.
             let serverId = config.id
-            await session.setToolsChanged { [weak self] in
+            let onChanged: @Sendable () -> Void = { [weak self] in
                 Task { await self?.refreshDiscoveredTools(serverId: serverId) }
             }
-            let tools = try await session.start()
+            await session.setToolsChanged(onChanged)
+            var started: [MCPToolDefinition]
+            do {
+                started = try await session.start()
+            } catch is MCPModern.LegacyServer {
+                session = MCPSDKSession(config: config)
+                sdkSessions[config.id] = session
+                await session.setToolsChanged(onChanged)
+                started = try await session.start()
+            }
+            let tools = started
             guard startGenerations[config.id] == generation else {
                 await session.stop()
                 throw MCPError.timeout
@@ -1381,6 +1396,10 @@ public actor MCPClientManager {
         }
         if let old = httpSessions.removeValue(forKey: config.id) { await old.stop() }
         let session = MCPHTTPSession(config: config)
+        let serverId = config.id
+        await session.setToolsChanged { [weak self] in
+            Task { await self?.refreshDiscoveredTools(serverId: serverId) }
+        }
         do {
             let tools = try await session.start()
             httpSessions[config.id] = session
