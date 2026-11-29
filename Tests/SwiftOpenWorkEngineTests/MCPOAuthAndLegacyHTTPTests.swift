@@ -109,7 +109,7 @@ final class MCPOAuthAndLegacyHTTPTests: XCTestCase {
 
     private func signedInRecord(_ config: MCPServerConfig, expiresIn: Double) -> MCPOAuthRecord {
         MCPOAuthRecord(access: "old", refresh: "r1", expiresAt: Date().timeIntervalSince1970 + expiresIn, resource: config.url,
-                       tokenEndpoint: "https://auth.example/token", clientId: "cid", clientSecret: "", scope: "")
+                       tokenEndpoint: "https://auth.example/token", clientId: "cid", clientSecret: "", scope: "", revocationEndpoint: "https://auth.example/revoke")
     }
 
     func testAnExpiringTokenIsRefreshedOnceForConcurrentCallers() async throws {
@@ -141,6 +141,22 @@ final class MCPOAuthAndLegacyHTTPTests: XCTestCase {
         let bearer = await oauth.bearer(for: config)
         XCTAssertNil(bearer)
         XCTAssertNil(store.read("o2"))
+    }
+
+    func testSigningOutRevokesTheGrantAtTheServer() async {
+        ScriptStub.reset()
+        ScriptStub.head = { _, _ in (200, "application/json") }
+        ScriptStub.stream = { _, _, send in send(Data("{}".utf8)) }
+        let config = MCPServerConfig(id: "o4", name: "o", transportType: .httpSse, url: "https://s.example/mcp")
+        let store = MemoryOAuthStore()
+        store.write("o4", signedInRecord(config, expiresIn: 3600))
+        let oauth = MCPOAuth(store: store, session: session(config))
+        await oauth.signOut(config)
+        XCTAssertNil(store.read("o4"))
+        let sent = ScriptStub.seen.map { String(decoding: $0.body, as: UTF8.self) }
+        XCTAssertEqual(ScriptStub.seen.map(\.url), ["https://auth.example/revoke", "https://auth.example/revoke"])
+        XCTAssertTrue(sent[0].contains("token=r1") && sent[0].contains("token_type_hint=refresh_token"))
+        XCTAssertTrue(sent[1].contains("token=old"))
     }
 
     func testATokenForAnotherURLIsNotSent() async {
