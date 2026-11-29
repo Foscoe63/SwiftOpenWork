@@ -20,6 +20,8 @@ public struct MCPOAuthRecord: Codable, Equatable, Sendable {
     public var clientId: String
     public var clientSecret: String
     public var scope: String
+    /// Where to revoke the grant on sign-out (RFC 7009); absent when the server has none.
+    public var revocationEndpoint: String?
 }
 
 public protocol MCPOAuthStoring: Sendable {
@@ -127,8 +129,24 @@ public actor MCPOAuth {
         return result
     }
 
-    public func signOut(_ config: MCPServerConfig) {
+    /// Forgets the tokens, and asks the server to revoke them (best effort: signing out never waits on the network for long).
+    public func signOut(_ config: MCPServerConfig) async {
+        let old = store.read(config.id)
         store.write(config.id, nil)
+        guard let old, let endpoint = old.revocationEndpoint, Self.isSafe(endpoint), let url = URL(string: endpoint) else { return }
+        for (token, hint) in [(old.refresh, "refresh_token"), (old.access, "access_token")] where !token.isEmpty {
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 5
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            var allowed = CharacterSet.alphanumerics
+            allowed.insert(charactersIn: "-._~")
+            let fields = ["token": token, "token_type_hint": hint, "client_id": old.clientId, "client_secret": old.clientSecret].filter { !$0.value.isEmpty }
+            request.httpBody = fields.sorted { $0.key < $1.key }
+                .map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }
+                .joined(separator: "&").data(using: .utf8)
+            _ = try? await session.data(for: request)
+        }
     }
 
     public func cancel(_ config: MCPServerConfig) {
@@ -202,7 +220,7 @@ public actor MCPOAuth {
         ])
         let fresh = MCPOAuthRecord(
             access: "", refresh: "", expiresAt: 0, resource: config.url, tokenEndpoint: found.tokenEndpoint,
-            clientId: client.id, clientSecret: client.secret, scope: ""
+            clientId: client.id, clientSecret: client.secret, scope: "", revocationEndpoint: found.revocationEndpoint
         )
         store.write(config.id, Self.updated(fresh, with: json))
     }
@@ -213,6 +231,7 @@ public actor MCPOAuth {
         var authorizationEndpoint: String
         var tokenEndpoint: String
         var registrationEndpoint: String?
+        var revocationEndpoint: String?
         var scope: String
     }
 
@@ -245,6 +264,7 @@ public actor MCPOAuth {
             authorizationEndpoint: meta?["authorization_endpoint"] as? String ?? "\(issuerOrigin)/authorize",
             tokenEndpoint: meta?["token_endpoint"] as? String ?? "\(issuerOrigin)/token",
             registrationEndpoint: meta == nil ? "\(issuerOrigin)/register" : meta?["registration_endpoint"] as? String,
+            revocationEndpoint: meta?["revocation_endpoint"] as? String,
             scope: scope
         )
     }

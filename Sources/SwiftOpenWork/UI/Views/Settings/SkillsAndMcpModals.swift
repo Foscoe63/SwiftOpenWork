@@ -546,6 +546,8 @@ public struct McpServerEditModalView: View {
             }
         }
         .task(id: url) { oauthSignedIn = await MCPOAuth.shared.isSignedIn(oauthConfig) }
+        // Closing the editor while the browser step is pending ends the sign-in and frees its local listener.
+        .onDisappear { if oauthBusy { let config = oauthConfig; Task { await MCPOAuth.shared.cancel(config) } } }
         .padding(.top, 2)
     }
 
