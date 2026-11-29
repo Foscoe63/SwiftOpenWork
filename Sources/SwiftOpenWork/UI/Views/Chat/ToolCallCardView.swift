@@ -354,6 +354,30 @@ public struct ToolCallCardView: View {
         )
     }
 
+    /// What a shell command is and which risk signals it carries; nil for any other tool.
+    private var shellRisk: ShellCommandRisk.Report? {
+        let n = ToolCallRepair.canonicalName(toolCall.toolName)
+        guard ["terminal_command", "run_command"].contains(n) || ["terminal_command", "run_command"].contains(toolCall.toolName),
+              let data = toolCall.argumentsJson.data(using: .utf8),
+              let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let command = dict["command"] as? String else { return nil }
+        return ShellCommandRisk.scan(command, background: dict["background"] as? Bool ?? false)
+    }
+
+    private func shellRiskView(_ risk: ShellCommandRisk.Report) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(risk.action.rawValue).font(.system(size: 11, weight: .semibold))
+            ForEach(risk.findings, id: \.signal) { f in
+                (Text(f.title).fontWeight(.semibold) + Text(" — " + f.detail))
+                    .font(.system(size: 11))
+                    .foregroundColor(f.signal == .uncheckable ? .red : .orange)
+            }
+            if let clean = risk.cleanSummary {
+                Text(clean).font(.system(size: 11)).foregroundColor(.secondary)
+            }
+        }
+    }
+
     private var approvalPrompt: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let reason = toolCall.approvalReason, !reason.isEmpty {
@@ -361,6 +385,7 @@ public struct ToolCallCardView: View {
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
             }
+            if let risk = shellRisk { shellRiskView(risk) }
             HStack(spacing: 8) {
                 Button {
                     ToolApprovalManager.shared.resolve(callId: toolCall.id, approved: true)
