@@ -14,6 +14,7 @@ public enum BuiltInToolSearch {
         "screenshot_window", "accessibility_tree", "run_app", "quit_app",
         "preview_start", "preview_check", "preview_logs", "preview_stop",
         "generate_image", "mlx_vision_describe", "gmail_list", "google_calendar_list",
+        "mac_reminders_list", "mac_reminders_add", "mac_reminders_complete", "mac_calendar_list", "mac_calendar_add", "mac_contacts_search", "mac_notes_search", "mac_notes_read", "mac_notes_create", "mac_music", "mac_mail_unread",
         "pr_status", "pr_create", "setup_xcode_language_server", "call_hierarchy",
         "document_symbols", "symbol_info", "document_extract", "revert_changes",
     ]

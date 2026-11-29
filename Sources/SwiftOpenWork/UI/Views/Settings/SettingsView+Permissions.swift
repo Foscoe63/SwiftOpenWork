@@ -59,6 +59,11 @@ extension SettingsView {
                         .toggleStyle(.switch)
                 }
 
+                SettingsRow(title: "Read Before Edit", subtitle: "Refuse edits to a file the agent has not read in this chat, or that changed on disk since it did. Stops edits made from memory.", icon: "doc.text.magnifyingglass") {
+                    Toggle("", isOn: $appState.settings.requireReadBeforeEdit)
+                        .toggleStyle(.switch)
+                }
+
                 SettingsRow(title: "Code Mode", subtitle: "Let agents write one JavaScript program that calls several tools and returns only the result. Every call it makes is still checked by your rules, hooks and approvals", icon: "curlybraces") {
                     Toggle("", isOn: $appState.settings.enableCodeMode)
                         .toggleStyle(.switch)

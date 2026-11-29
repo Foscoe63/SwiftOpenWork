@@ -62,6 +62,9 @@ public final class AutomationScheduler: ObservableObject {
             Task { @MainActor in await self?.tick() }
         }
         rebuildFileWatches()
+        AutomationWebhook.install { idOrName, payload in
+            await MainActor.run { AutomationScheduler.shared.webhookTrigger(idOrName, payload: payload) }
+        }
 
         // Startup automations run once per launch, after the first tick rather than during
         // `start`, so a crash loop in one of them cannot stop the app from finishing launch.
@@ -72,6 +75,7 @@ public final class AutomationScheduler: ObservableObject {
     }
 
     public func stop() {
+        AutomationWebhook.install(nil)
         timer?.invalidate()
         timer = nil
         for (_, source) in fileMonitors { source.cancel() }
@@ -184,6 +188,22 @@ public final class AutomationScheduler: ObservableObject {
         }
     }
 
+    // MARK: - Webhook
+
+    /// A request to the local API asked for this automation. Only an enabled `.webhook` automation
+    /// that is not already running starts; the run itself carries on after the request is answered.
+    func webhookTrigger(_ idOrName: String, payload: String) -> AutomationWebhook.Outcome {
+        guard let appState else { return .refused("The app is not ready.") }
+        let wanted = idOrName.lowercased()
+        guard let automation = appState.automations.first(where: {
+            $0.triggerType == .webhook && ($0.id == idOrName || $0.name.lowercased() == wanted)
+        }) else { return .notFound }
+        guard automation.isEnabled else { return .refused("That automation is switched off.") }
+        guard !running.contains(automation.id) else { return .refused("That automation is already running.") }
+        Task { @MainActor in await self.run(automation, trigger: "webhook", payload: payload) }
+        return .started(name: automation.name)
+    }
+
     // MARK: - Running
 
     /// Run one automation through the same headless path Shortcuts uses.
@@ -191,7 +211,7 @@ public final class AutomationScheduler: ObservableObject {
     /// Deliberately not a second execution path: `HeadlessAgentTurn` already records the run as a
     /// real session the user can open and audit, and already refuses approvals rather than hanging
     /// on a dialog nobody is watching.
-    func run(_ automation: Automation, trigger: String) async {
+    func run(_ automation: Automation, trigger: String, payload: String = "") async {
         guard let appState, !running.contains(automation.id) else { return }
         running.insert(automation.id)
         defer { running.remove(automation.id) }
@@ -204,7 +224,7 @@ public final class AutomationScheduler: ObservableObject {
 
         let automationId = automation.id
         let result = await HeadlessAgentTurn.run(
-            prompt: automation.promptTemplate,
+            prompt: automation.promptTemplate + AutomationWebhook.fence(payload: payload),
             title: automation.name,
             appState: appState,
             agentId: automation.targetAgentId,

@@ -44,6 +44,7 @@ enum ToolHandlerRegistry {
         + ToolExecutionEngine.teamToolHandlers
         + ToolExecutionEngine.mcpToolHandlers
         + ToolExecutionEngine.codeModeToolHandlers
+        + ToolExecutionEngine.macAppToolHandlers
 
     static let handlers: [String: ToolHandler] = {
         var table: [String: ToolHandler] = [:]

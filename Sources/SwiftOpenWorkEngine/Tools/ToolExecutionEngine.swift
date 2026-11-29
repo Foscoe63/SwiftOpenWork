@@ -573,10 +573,24 @@ public final class ToolExecutionEngine: @unchecked Sendable {
 
         // Built-in tools live in Tools/Handlers/, one method per tool, found by name.
         if let handler = ToolHandlerRegistry.handlers[toolName] {
-            return await handler(self, ToolCall(
+            let touched = Self.fileReadTracking(tool: toolName, dict: dict, workspace: workspace)
+            if let touched, touched.isEdit, settings.requireReadBeforeEdit,
+               let sessionId = AgentRunContext.current?.sessionId,
+               let problem = FileReadLedger.shared.problem(sessionId: sessionId, path: touched.fullPath) {
+                return ToolExecutionResult(
+                    success: false, output: "",
+                    error: FileReadLedger.message(for: problem, tool: toolName, path: touched.displayPath),
+                    durationMs: (CFAbsoluteTimeGetCurrent() - startTime) * 1000
+                )
+            }
+            let result = await handler(self, ToolCall(
                 toolName: toolName, dict: dict, argumentsJson: argumentsJson, workspace: workspace,
                 currentAgent: currentAgent, settings: settings, startTime: startTime, callId: callId
             ))
+            if result.success, let touched, let sessionId = AgentRunContext.current?.sessionId {
+                FileReadLedger.shared.note(sessionId: sessionId, path: touched.fullPath)
+            }
+            return result
         }
 
         // Not a built-in. The only legitimate way to get here is an MCP tool the model named
@@ -840,6 +854,19 @@ public final class ToolExecutionEngine: @unchecked Sendable {
     /// Why an edit can't even start: the target is a folder, or isn't there. nil when it's a file.
     /// Same recovery help `file_read` gives — a raw "couldn't be opened" leaves a model retrying
     /// the same mangled path.
+    /// The file a read, write or edit tool call is about, for the read-before-edit ledger.
+    static func fileReadTracking(
+        tool: String, dict: [String: Any], workspace: Workspace
+    ) -> (fullPath: String, displayPath: String, isEdit: Bool)? {
+        let isEdit = tool == "edit_file" || tool == "multi_edit"
+        guard isEdit || tool == "file_read" || tool == "file_write" else { return nil }
+        let path = (dict["path"] as? String) ?? (dict["filename"] as? String)
+            ?? (dict["filepath"] as? String) ?? (dict["file"] as? String) ?? ""
+        guard !path.isEmpty else { return nil }
+        let full = path.hasPrefix("/") ? path : (workspace.folderPath as NSString).appendingPathComponent(path)
+        return (full, path, isEdit)
+    }
+
     func editTargetProblem(tool: String, path: String, fullPath: String, workspace: Workspace, startTime: Double) -> ToolExecutionResult? {
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: fullPath, isDirectory: &isDirectory)

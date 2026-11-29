@@ -184,6 +184,28 @@ public final class LocalAPIServer: @unchecked Sendable {
         return difference == 0
     }
 
+    /// Start a webhook automation. Answers 202 once the run is under way; the result is the session
+    /// it records, which the person can open, not something a caller waits on.
+    private func triggerAutomation(_ target: String, body: Data, on connection: NWConnection) {
+        guard let handler = AutomationWebhook.current() else {
+            send(connection, status: 503, body: Data(#"{"error":"Automations are not available."}"#.utf8))
+            return
+        }
+        let payload = String(data: body.prefix(16_000), encoding: .utf8) ?? ""
+        Task {
+            switch await handler(target, payload) {
+            case .started(let name):
+                let escaped = name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                self.send(connection, status: 202, body: Data(#"{"status":"started","automation":"\#(escaped)"}"#.utf8))
+            case .notFound:
+                self.send(connection, status: 404, body: Data(#"{"error":"No webhook automation has that name."}"#.utf8))
+            case .refused(let reason):
+                let escaped = reason.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                self.send(connection, status: 409, body: Data(#"{"error":"\#(escaped)"}"#.utf8))
+            }
+        }
+    }
+
     private func route(_ head: Head, body: Data, on connection: NWConnection) {
         let flavor: LocalAPIProtocol.Flavor = head.path.hasPrefix("/v1/messages") || head.headers["anthropic-version"] != nil ? .anthropic : .openAI
         if let refusal = Self.rejection(for: head, token: token) {
@@ -210,6 +232,8 @@ public final class LocalAPIServer: @unchecked Sendable {
             send(connection, status: 200, body: Data(#"{"input_tokens":\#(estimate)}"#.utf8))
         case (_, "/v1/chat/completions"), (_, "/v1/messages"), (_, "/v1/models"):
             send(connection, status: 405, body: LocalAPIProtocol.errorBody(.init(status: 405, message: "Method not allowed."), flavor: flavor))
+        case ("POST", _) where AutomationWebhook.target(of: head.path) != nil:
+            triggerAutomation(AutomationWebhook.target(of: head.path) ?? "", body: body, on: connection)
         default:
             send(connection, status: 404, body: LocalAPIProtocol.errorBody(.init(status: 404, message: "No such endpoint: \(head.path)"), flavor: flavor))
         }
