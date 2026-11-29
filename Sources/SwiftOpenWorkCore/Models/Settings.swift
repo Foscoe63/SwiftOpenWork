@@ -240,6 +240,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var terminalSafetyLevel: TerminalSafetyLevel
     public var terminalShell: String // e.g. "/bin/zsh", "/bin/bash", "/opt/homebrew/bin/fish"
     public var allowWebAccess: Bool
+    /// Refuse `edit_file` and `multi_edit` on a file this session has not read, or that changed since.
+    public var requireReadBeforeEdit: Bool
     /// Offer the `code_mode` tool: the model writes one JavaScript program that calls other tools.
     public var enableCodeMode: Bool
     /// Ask before `fetch_url` reaches a host this session has not used. Local and private-network
@@ -426,6 +428,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         terminalSafetyLevel: TerminalSafetyLevel = .safeOnly,
         terminalShell: String = "/bin/zsh",
         allowWebAccess: Bool = true,
+        requireReadBeforeEdit: Bool = true,
         enableCodeMode: Bool = false,
         askBeforeFetchingNewSites: Bool = true,
         maxTurnCostUSD: Double = 0,
@@ -520,6 +523,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.terminalSafetyLevel = terminalSafetyLevel
         self.terminalShell = terminalShell
         self.allowWebAccess = allowWebAccess
+        self.requireReadBeforeEdit = requireReadBeforeEdit
         self.enableCodeMode = enableCodeMode
         self.askBeforeFetchingNewSites = askBeforeFetchingNewSites
         self.maxTurnCostUSD = maxTurnCostUSD
@@ -603,6 +607,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.terminalSafetyLevel = try container.decodeIfPresent(TerminalSafetyLevel.self, forKey: .terminalSafetyLevel) ?? def.terminalSafetyLevel
         self.terminalShell = try container.decodeIfPresent(String.self, forKey: .terminalShell) ?? def.terminalShell
         self.allowWebAccess = try container.decodeIfPresent(Bool.self, forKey: .allowWebAccess) ?? def.allowWebAccess
+        self.requireReadBeforeEdit = try container.decodeIfPresent(Bool.self, forKey: .requireReadBeforeEdit) ?? def.requireReadBeforeEdit
         self.enableCodeMode = try container.decodeIfPresent(Bool.self, forKey: .enableCodeMode) ?? def.enableCodeMode
         self.askBeforeFetchingNewSites = try container.decodeIfPresent(Bool.self, forKey: .askBeforeFetchingNewSites) ?? def.askBeforeFetchingNewSites
         self.maxTurnCostUSD = try container.decodeIfPresent(Double.self, forKey: .maxTurnCostUSD) ?? def.maxTurnCostUSD

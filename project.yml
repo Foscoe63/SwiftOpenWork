@@ -78,6 +78,9 @@ targets:
         # whose requests are attributed to this app.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "SwiftOpenWork listens to the microphone only while you are dictating into the composer."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "SwiftOpenWork turns your dictation into text for the composer."
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "SwiftOpenWork lets an agent read and add Calendar events when you turn on the Mac Calendar tools."
+        INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: "SwiftOpenWork lets an agent list, add and complete reminders when you turn on the Reminders tools."
+        INFOPLIST_KEY_NSContactsUsageDescription: "SwiftOpenWork lets an agent look up people in Contacts when you turn on the Contacts tool."
         INFOPLIST_KEY_NSAppleEventsUsageDescription: "SwiftOpenWork runs AppleScript on your behalf when an agent tool or automation asks it to control another app."
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_EMIT_LOC_STRINGS: YES

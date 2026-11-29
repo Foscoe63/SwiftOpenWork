@@ -6,6 +6,8 @@ public enum AutomationTriggerType: String, Codable, CaseIterable, Sendable {
     case onStartup = "onStartup"
     case onSessionCreated = "onSessionCreated"
     case fileWatch = "fileWatch"
+    /// Fired by an authenticated request to the local API (`POST /v1/automations/<name>/trigger`).
+    case webhook = "webhook"
 
     public var displayName: String {
         switch self {
@@ -14,6 +16,7 @@ public enum AutomationTriggerType: String, Codable, CaseIterable, Sendable {
         case .onStartup: return "Run on App Launch"
         case .onSessionCreated: return "On Session Create"
         case .fileWatch: return "Watch Directory Changes"
+        case .webhook: return "Local Webhook"
         }
     }
 
@@ -24,6 +27,7 @@ public enum AutomationTriggerType: String, Codable, CaseIterable, Sendable {
         case .onStartup: return "bolt.fill"
         case .onSessionCreated: return "plus.message.fill"
         case .fileWatch: return "eye.circle.fill"
+        case .webhook: return "arrow.down.circle.fill"
         }
     }
 }

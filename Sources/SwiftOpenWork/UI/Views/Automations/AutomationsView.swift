@@ -588,6 +588,12 @@ private struct AutomationSchedulePreview {
                 icon: "eye.circle",
                 color: .secondary
             )
+        case .webhook:
+            return AutomationSchedulePreview(
+                description: "On POST /v1/automations/\(automation.name)/trigger",
+                icon: "arrow.down.circle",
+                color: .secondary
+            )
         case .scheduled:
             let preview = AutomationSchedule.describeNextRun(
                 schedule: automation.cronSchedule,
@@ -724,6 +730,16 @@ public struct AutomationEditorSheet: View {
                                     .font(.system(size: 10))
                                     .foregroundColor(.secondary)
                             }
+                        }
+                    }
+
+                    if triggerType == .webhook {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Local webhook")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text("Runs when a script on this Mac sends an authenticated POST to the local API (Settings → Advanced → Local API) at /v1/automations/<name>/trigger. The request body is given to the agent as untrusted data. Only this Mac can reach it.")
+                                .font(.system(size: 10))
+                                .foregroundColor(.secondary)
                         }
                     }
 

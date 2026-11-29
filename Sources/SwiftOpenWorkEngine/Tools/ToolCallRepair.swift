@@ -29,6 +29,7 @@ public enum ToolCallRepair {
         "accessibility_tree", "run_app", "preview_start", "preview_check", "preview_logs",
         "preview_stop", "agent_spawn", "agent_message", "memory_store", "memory_recall", "mcp_call", "mcp_describe", "tool_describe", "skill_load", "mcp_resources", "recall_output", "propose_team_memory", "search_team_memory",
         "gmail_list", "google_calendar_list", "code_mode",
+        "mac_reminders_list", "mac_reminders_add", "mac_reminders_complete", "mac_calendar_list", "mac_calendar_add", "mac_contacts_search", "mac_notes_search", "mac_notes_read", "mac_notes_create", "mac_music", "mac_mail_unread",
     ]
 
     /// First entry is the canonical name; the rest are spellings that resolve to it.

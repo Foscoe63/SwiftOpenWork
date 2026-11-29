@@ -82,6 +82,9 @@ The full reference for what SwiftOpenWork can do. The [README](../README.md) has
 - **Evals** — `Evals/` holds small coding tasks scored by a command; run them through the real agent loop against any OpenAI-compatible endpoint and compare two runs (see `Evals/README.md`)
 - **Recurring jobs can keep their conversation** — an automation can continue its last chat each run instead of starting fresh
 
+- **Read before edit** — `edit_file` and `multi_edit` are refused on a file the agent has not read (or written) in this chat, and again if the file changed on disk after the read. The refusal says what to do, so a weak model re-reads and retries instead of editing from memory. Settings → Permissions → *Read Before Edit* turns it off.
+- **Mac app tools (off by default)** — Reminders (list, add, complete), Calendar (list, add), Contacts (search), Notes (search, read, create), Music (status and control) and read-only Mail (unread). Reads run freely; adding, completing, creating or controlling asks first. Text from notes, mail and contacts is fenced as untrusted data. macOS asks for each permission the first time a tool runs.
+
 ## Group chats
 
 Put two or more agents in one conversation: **Work with an agent → Start a group chat** on an empty chat, or the 👥 button beside **+** in the sidebar's session list. The chat belongs to the active workspace like any other, so the project's folder, `AGENTS.md`/rules and skills apply to the whole room, and it appears in that workspace's session list with a 👥 icon. Each reply carries its author's name and avatar, and each agent reads the others' replies as `[Name]: …`.
@@ -159,6 +162,8 @@ The code-intelligence tools run real language servers, started on first use and 
   can open and audit, and approvals are refused rather than awaited when nobody is watching
 - Create / edit / Run Now / History / Export / Pause / Resume / Delete
 - Watch folders with filesystem triggers and artifact synthesis
+
+- **Local webhook trigger** — an automation with the *Local Webhook* trigger runs when something on this Mac sends `POST /v1/automations/<name>/trigger` to the local API with the API token. The request body (up to 16 KB) is passed to the agent as untrusted data. The route inherits the server's checks: loopback only, a token, no browser `Origin`. It answers 202 once the run starts, 404 for an unknown name and 409 when the automation is off or already running.
 
 ## Loops
 
