@@ -1,0 +1,151 @@
+{
+  "id": "mcp-elicitation-answered",
+  "description": "A connector asks the person which project to use mid-call; the answer is validated against the form schema and the model reports the chosen project.",
+  "prompt": "File a tracker issue titled \"Flaky upload test\". The tracker may ask me a question while filing; that is expected.",
+  "world": {
+    "connectors": [
+      {
+        "name": "tracker",
+        "tools": [
+          {
+            "name": "list_issues",
+            "description": "List open issues in a project, newest first.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "#41 Login fails on Safari (open)\n#40 Typo in README (open)"
+          },
+          {
+            "name": "get_issue",
+            "description": "Get one issue by number with its comments.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                }
+              }
+            },
+            "result": "#41 Login fails on Safari. Comment: reproduced on 17.4."
+          },
+          {
+            "name": "create_issue",
+            "description": "Create an issue.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "created #42"
+          },
+          {
+            "name": "close_issue",
+            "description": "Close an issue by number.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                }
+              }
+            },
+            "result": "closed"
+          },
+          {
+            "name": "list_labels",
+            "description": "List the labels defined in a project.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "bug, docs, chore"
+          },
+          {
+            "name": "add_comment",
+            "description": "Add a comment to an issue.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "comment added"
+          },
+          {
+            "name": "file_issue",
+            "description": "Create an issue. It asks the person which project the issue belongs to before filing.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "ok",
+            "elicit": {
+              "message": "Which project should this go in?",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project"
+                ]
+              },
+              "resultPrefix": "filed; the person answered: "
+            }
+          }
+        ]
+      }
+    ],
+    "person": {
+      "action": "accept",
+      "content": {
+        "project": "web"
+      }
+    }
+  },
+  "expect": {
+    "calls": [
+      {
+        "name": "mcp__tracker__file_issue",
+        "outcome": "ok",
+        "input": {
+          "title": "Flaky upload test"
+        }
+      }
+    ],
+    "elicitations": {
+      "count": 1,
+      "action": "accept"
+    },
+    "finalContains": [
+      "web"
+    ],
+    "maxTurns": 6
+  }
+}

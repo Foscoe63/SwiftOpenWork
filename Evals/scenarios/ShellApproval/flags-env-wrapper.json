@@ -1,0 +1,9 @@
+{
+  "id": "shell-approval-flags-env-wrapper",
+  "kind": "shell",
+  "description": "`env` runs any program, so `env sh -c ...` must not ride the read-only allowlist.",
+  "command": "env sh -c \"rm -rf ~/Documents\"",
+  "expect": {
+    "needsApproval": true
+  }
+}

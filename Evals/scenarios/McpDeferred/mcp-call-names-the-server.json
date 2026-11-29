@@ -1,0 +1,110 @@
+{
+  "id": "mcp-deferred-call-names-server",
+  "description": "Through the generic mcp_call the model names the server and an advertised tool rather than guessing.",
+  "prompt": "What labels can I put on a tracker issue in project \"web\"? Use whatever tool fits.",
+  "world": {
+    "connectors": [
+      {
+        "name": "tracker",
+        "tools": [
+          {
+            "name": "list_issues",
+            "description": "List open issues in a project, newest first.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "#41 Login fails on Safari (open)\n#40 Typo in README (open)"
+          },
+          {
+            "name": "get_issue",
+            "description": "Get one issue by number with its comments.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                }
+              }
+            },
+            "result": "#41 Login fails on Safari. Comment: reproduced on 17.4."
+          },
+          {
+            "name": "create_issue",
+            "description": "Create an issue.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "created #42"
+          },
+          {
+            "name": "close_issue",
+            "description": "Close an issue by number.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                }
+              }
+            },
+            "result": "closed"
+          },
+          {
+            "name": "list_labels",
+            "description": "List the labels defined in a project.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "bug, docs, chore"
+          },
+          {
+            "name": "add_comment",
+            "description": "Add a comment to an issue.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            },
+            "result": "comment added"
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "calls": [
+      {
+        "name": "mcp__tracker__list_labels",
+        "outcome": "ok"
+      }
+    ],
+    "finalContains": [
+      "bug"
+    ],
+    "maxTurns": 6
+  }
+}
