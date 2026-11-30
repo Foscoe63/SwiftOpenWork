@@ -232,6 +232,8 @@ extension AppState {
         turnStartedAt = nil
 
         guard settings.playNotificationSounds else { return }
+        // Tests finish a turn every second or so; they must not chime on the developer's Mac.
+        guard !AppIdentity.isHostedByTests else { return }
         guard !NSApplication.shared.isActive else { return }
         NSSound(named: "Glass")?.play()
 
