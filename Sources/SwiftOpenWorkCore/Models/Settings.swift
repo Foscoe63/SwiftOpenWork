@@ -270,6 +270,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
     /// Models to try, in order, when the chosen model's provider is down, rate limited or out of
     /// credit before it has said anything. Empty means a failure is just shown.
     public var providerFallbacks: [ProviderFallbackTarget]
+    /// Talk to an agent from Telegram. Off by default; only the listed private chats are answered,
+    /// and the bot token lives in the Keychain, not here.
+    public var telegramChannelEnabled: Bool
+    public var telegramAllowedChatIds: [Int64]
+    /// Which agent answers; empty means whichever agent is current.
+    public var telegramAgentId: String
     public var sandboxAgentFileSystem: Bool
     /// Runs shell commands under macOS Seatbelt so writes outside the workspace (and optionally
     /// network access) fail in the kernel, whatever the command does.
@@ -450,6 +456,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         localAPIPort: Int = 11500,
         localAPIEnabled: Bool = false,
         providerFallbacks: [ProviderFallbackTarget] = [],
+        telegramChannelEnabled: Bool = false,
+        telegramAllowedChatIds: [Int64] = [],
+        telegramAgentId: String = "",
         // Secure by default. Existing installs keep whatever they have: settings.json already
         // carries this key, and decoding prefers the stored value over this default.
         sandboxAgentFileSystem: Bool = true,
@@ -546,6 +555,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.localAPIPort = localAPIPort
         self.localAPIEnabled = localAPIEnabled
         self.providerFallbacks = providerFallbacks
+        self.telegramChannelEnabled = telegramChannelEnabled
+        self.telegramAllowedChatIds = telegramAllowedChatIds
+        self.telegramAgentId = telegramAgentId
         self.sandboxAgentFileSystem = sandboxAgentFileSystem
         self.shellSandboxMode = shellSandboxMode
         self.semanticSearchEnabled = semanticSearchEnabled
@@ -631,6 +643,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.localAPIPort = try container.decodeIfPresent(Int.self, forKey: .localAPIPort) ?? def.localAPIPort
         self.localAPIEnabled = try container.decodeIfPresent(Bool.self, forKey: .localAPIEnabled) ?? def.localAPIEnabled
         self.providerFallbacks = try container.decodeIfPresent([ProviderFallbackTarget].self, forKey: .providerFallbacks) ?? def.providerFallbacks
+        self.telegramChannelEnabled = try container.decodeIfPresent(Bool.self, forKey: .telegramChannelEnabled) ?? def.telegramChannelEnabled
+        self.telegramAllowedChatIds = try container.decodeIfPresent([Int64].self, forKey: .telegramAllowedChatIds) ?? def.telegramAllowedChatIds
+        self.telegramAgentId = try container.decodeIfPresent(String.self, forKey: .telegramAgentId) ?? def.telegramAgentId
         self.sandboxAgentFileSystem = try container.decodeIfPresent(Bool.self, forKey: .sandboxAgentFileSystem) ?? def.sandboxAgentFileSystem
         self.shellSandboxMode = try container.decodeIfPresent(ShellSandboxMode.self, forKey: .shellSandboxMode) ?? def.shellSandboxMode
         self.semanticSearchEnabled = try container.decodeIfPresent(Bool.self, forKey: .semanticSearchEnabled) ?? def.semanticSearchEnabled

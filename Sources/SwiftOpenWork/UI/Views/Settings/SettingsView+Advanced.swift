@@ -341,6 +341,7 @@ extension SettingsView {
                 port: $appState.settings.localAPIPort,
                 exposeCloud: $appState.settings.localAPIExposeCloudModels
             )
+            TelegramChannelCard(appState: appState)
 
             SettingsCard(title: "Autonomous ReAct Loop & Hierarchy (continued)", description: "Token budgets and multi-agent limits", icon: "gauge.with.dots.needle.67percent") {
                 SettingsRow(title: "Limit Turn Tokens", subtitle: "Halt a single turn when its token use exceeds the budget. Turn off to let turns run without a cap", icon: "gauge.with.dots.needle.67percent") {

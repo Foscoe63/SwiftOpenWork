@@ -69,6 +69,7 @@ public struct SwiftOpenWorkApp: App {
                     // rather than in `AppDelegate` because it needs the populated `AppState`.
                     AutomationScheduler.shared.start(appState: appState)
                     LoopRunner.shared.startScheduler(appState: appState)
+                    TelegramChannelRunner.shared.start(appState: appState)
                     // Connect MCP servers now, in the background, so the first turn — and the first
                     // scheduled run — has their tools instead of being told they are still warming.
                     if !AppIdentity.isHostedByTests {
