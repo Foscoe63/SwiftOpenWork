@@ -14,6 +14,7 @@ extension SettingsView {
         VStack(spacing: 16) {
             providerGroup(.local, title: "Local", description: "Servers running on this Mac or your network", icon: "desktopcomputer")
             providerGroup(.cloud, title: "Cloud", description: "Hosted model providers that need an API key", icon: "cloud.fill")
+            FallbackModelsCard(appState: appState)
         }
         .sheet(item: $addingProviderGroup) { group in
             ProviderEditModalView(

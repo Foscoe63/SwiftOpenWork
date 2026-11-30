@@ -192,6 +192,17 @@ public struct MCPServerConfig: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// One model to fall back to: a provider and one of its models, by id.
+public struct ProviderFallbackTarget: Codable, Hashable, Sendable, Identifiable {
+    public var providerId: String
+    public var modelId: String
+    public var id: String { providerId + "\u{1}" + modelId }
+    public init(providerId: String, modelId: String) {
+        self.providerId = providerId
+        self.modelId = modelId
+    }
+}
+
 public struct AppSettings: Codable, Hashable, Sendable {
     /// bge-small: 33M parameters, ~65MB, strong for its size on code and prose.
     public static let defaultEmbeddingModelId = "BAAI/bge-small-en-v1.5"
@@ -256,6 +267,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var localAPIPort: Int
     /// Serve the loaded model on a local OpenAI/Anthropic-compatible API (loopback, bearer token).
     public var localAPIEnabled: Bool
+    /// Models to try, in order, when the chosen model's provider is down, rate limited or out of
+    /// credit before it has said anything. Empty means a failure is just shown.
+    public var providerFallbacks: [ProviderFallbackTarget]
     public var sandboxAgentFileSystem: Bool
     /// Runs shell commands under macOS Seatbelt so writes outside the workspace (and optionally
     /// network access) fail in the kernel, whatever the command does.
@@ -435,6 +449,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         localAPIExposeCloudModels: Bool = false,
         localAPIPort: Int = 11500,
         localAPIEnabled: Bool = false,
+        providerFallbacks: [ProviderFallbackTarget] = [],
         // Secure by default. Existing installs keep whatever they have: settings.json already
         // carries this key, and decoding prefers the stored value over this default.
         sandboxAgentFileSystem: Bool = true,
@@ -530,6 +545,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.localAPIExposeCloudModels = localAPIExposeCloudModels
         self.localAPIPort = localAPIPort
         self.localAPIEnabled = localAPIEnabled
+        self.providerFallbacks = providerFallbacks
         self.sandboxAgentFileSystem = sandboxAgentFileSystem
         self.shellSandboxMode = shellSandboxMode
         self.semanticSearchEnabled = semanticSearchEnabled
@@ -614,6 +630,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.localAPIExposeCloudModels = try container.decodeIfPresent(Bool.self, forKey: .localAPIExposeCloudModels) ?? def.localAPIExposeCloudModels
         self.localAPIPort = try container.decodeIfPresent(Int.self, forKey: .localAPIPort) ?? def.localAPIPort
         self.localAPIEnabled = try container.decodeIfPresent(Bool.self, forKey: .localAPIEnabled) ?? def.localAPIEnabled
+        self.providerFallbacks = try container.decodeIfPresent([ProviderFallbackTarget].self, forKey: .providerFallbacks) ?? def.providerFallbacks
         self.sandboxAgentFileSystem = try container.decodeIfPresent(Bool.self, forKey: .sandboxAgentFileSystem) ?? def.sandboxAgentFileSystem
         self.shellSandboxMode = try container.decodeIfPresent(ShellSandboxMode.self, forKey: .shellSandboxMode) ?? def.shellSandboxMode
         self.semanticSearchEnabled = try container.decodeIfPresent(Bool.self, forKey: .semanticSearchEnabled) ?? def.semanticSearchEnabled
