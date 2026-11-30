@@ -20,7 +20,49 @@ public final class ProviderRouter: Sendable {
         }
     }
 
+    /// Stream one reply. If the settings name fallback models and this provider fails before it has
+    /// said anything, the next one is tried (see `ProviderFallback`). With none configured this is
+    /// exactly `streamOnce`.
     public func stream(
+        provider: ModelProvider,
+        model: ModelInfo,
+        systemPrompt: String,
+        messages: [ChatMessage],
+        temperature: Double,
+        maxTokens: Int,
+        reasoningEffort: ReasoningEffort,
+        tools: [Tool] = [],
+        onChunk: @Sendable @escaping (LLMStreamChunk) -> Void
+    ) async throws {
+        let settings = PersistenceManager.shared.loadSettings()
+        let fallbacks = settings.providerFallbacks.isEmpty
+            ? []
+            : ProviderFallback.resolve(
+                settings.providerFallbacks,
+                providers: PersistenceManager.shared.loadProviders(),
+                excluding: (provider, model)
+            )
+        guard !fallbacks.isEmpty else {
+            try await streamOnce(
+                provider: provider, model: model, systemPrompt: systemPrompt, messages: messages,
+                temperature: temperature, maxTokens: maxTokens, reasoningEffort: reasoningEffort,
+                tools: tools, onChunk: onChunk
+            )
+            return
+        }
+        try await ProviderFallback.run(
+            targets: [ProviderFallback.Target(provider: provider, model: model)] + fallbacks,
+            onChunk: onChunk
+        ) { target, handler in
+            try await streamOnce(
+                provider: target.provider, model: target.model, systemPrompt: systemPrompt, messages: messages,
+                temperature: temperature, maxTokens: maxTokens, reasoningEffort: reasoningEffort,
+                tools: tools, onChunk: handler
+            )
+        }
+    }
+
+    func streamOnce(
         provider: ModelProvider,
         model: ModelInfo,
         systemPrompt rawSystemPrompt: String,
