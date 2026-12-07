@@ -21,6 +21,9 @@ extension SettingsView {
                         }
                     }
                     .frame(width: 180)
+                    .onChange(of: appState.settings.theme) { _, theme in
+                        appState.settings.accentColor = theme.pairedAccent(current: appState.settings.accentColor)
+                    }
                 }
 
                 SettingsRow(title: "Accent Color", subtitle: "Highlight and brand color", icon: "eyedropper.full") {

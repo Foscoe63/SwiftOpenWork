@@ -10,6 +10,8 @@ public struct ThemeColors {
         case .midnight: return Color(hex: "#0A0E1A")
         case .cyberpunk: return Color(hex: "#05050A")
         case .monokai: return Color(hex: "#272822")
+        case .noirGold: return Color(hex: "#0D0B09")
+        case .noirGoldLight: return Color(hex: "#FCF8EE")
         case .system: return Color(nsColor: .windowBackgroundColor)
         }
     }
@@ -21,6 +23,8 @@ public struct ThemeColors {
         case .midnight: return Color(hex: "#0E1326")
         case .cyberpunk: return Color(hex: "#0B0B14")
         case .monokai: return Color(hex: "#1E1F1C")
+        case .noirGold: return Color(hex: "#15120E")
+        case .noirGoldLight: return Color(hex: "#F6F0DF")
         case .system: return Color(nsColor: .controlBackgroundColor)
         }
     }
@@ -41,6 +45,8 @@ public struct ThemeColors {
         case .midnight: return Color(hex: "#141B33")
         case .cyberpunk: return Color(hex: "#121224")
         case .monokai: return Color(hex: "#3E3D32")
+        case .noirGold: return Color(hex: "#1D1913")
+        case .noirGoldLight: return Color(hex: "#FEFBF4")
         case .system: return Color(nsColor: .textBackgroundColor)
         }
     }
@@ -52,6 +58,8 @@ public struct ThemeColors {
         case .midnight: return Color(hex: "#1E2749")
         case .cyberpunk: return Color(hex: "#2A1B4E")
         case .monokai: return Color(hex: "#49483E")
+        case .noirGold: return Color(hex: "#463B27")
+        case .noirGoldLight: return Color(hex: "#CCBE94")
         case .system: return Color(nsColor: .separatorColor)
         }
     }
@@ -59,6 +67,8 @@ public struct ThemeColors {
     public static func textPrimary(for theme: AppTheme) -> Color {
         switch theme {
         case .light: return Color(hex: "#111827")
+        case .noirGold: return Color(hex: "#F8F1DF")
+        case .noirGoldLight: return Color(hex: "#2A241B")
         default: return Color(hex: "#F9FAFB")
         }
     }
@@ -66,6 +76,8 @@ public struct ThemeColors {
     public static func textSecondary(for theme: AppTheme) -> Color {
         switch theme {
         case .light: return Color(hex: "#6B7280")
+        case .noirGold: return Color(hex: "#D6CBAE")
+        case .noirGoldLight: return Color(hex: "#5C5340")
         default: return Color(hex: "#9CA3AF")
         }
     }

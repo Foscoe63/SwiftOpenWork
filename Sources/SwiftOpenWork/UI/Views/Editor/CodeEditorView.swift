@@ -19,8 +19,8 @@ struct EditorPalette {
     static func make(theme: AppTheme) -> EditorPalette {
         let dark: Bool = {
             switch theme {
-            case .light: return false
-            case .dark, .midnight, .cyberpunk, .monokai: return true
+            case .light, .noirGoldLight: return false
+            case .dark, .midnight, .cyberpunk, .monokai, .noirGold: return true
             case .system:
                 return NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             }
@@ -32,9 +32,43 @@ struct EditorPalette {
             case .midnight: return NSColor(hex: "#0B1020")
             case .cyberpunk: return NSColor(hex: "#07070E")
             case .monokai: return NSColor(hex: "#272822")
+            case .noirGold: return NSColor(hex: "#110E0C")
+            case .noirGoldLight: return NSColor(hex: "#F9F4E6")
             case .system: return dark ? NSColor(hex: "#1E1E22") : NSColor(hex: "#FFFFFF")
             }
         }()
+        if theme == .noirGold {
+            return EditorPalette(
+                isDark: true, background: background, text: NSColor(hex: "#F8F1DF"),
+                gutterText: NSColor(hex: "#968C6E"), gutterCurrentText: NSColor(hex: "#F8F1DF"),
+                gutterBackground: NSColor(hex: "#0D0B09"), currentLine: NSColor(hex: "#2A2418").withAlphaComponent(0.6),
+                tokens: [
+                    .keyword: NSColor(hex: "#D9B45B"), .type: NSColor(hex: "#D9B45B"),
+                    .string: NSColor(hex: "#90DFC8"), .number: NSColor(hex: "#A7DF90"),
+                    .comment: NSColor(hex: "#968C6E"), .attribute: NSColor(hex: "#D9B45B"),
+                    .function: NSColor(hex: "#DF90DC"), .property: NSColor(hex: "#F8F1DF"),
+                    .tag: NSColor(hex: "#D9B45B"), .attributeName: NSColor(hex: "#DF90DC"),
+                    .heading: NSColor(hex: "#D9B45B"), .link: NSColor(hex: "#D9B45B"),
+                    .emphasis: NSColor(hex: "#DF90DC"),
+                ]
+            )
+        }
+        if theme == .noirGoldLight {
+            return EditorPalette(
+                isDark: false, background: background, text: NSColor(hex: "#2A241B"),
+                gutterText: NSColor(hex: "#766B52"), gutterCurrentText: NSColor(hex: "#2A241B"),
+                gutterBackground: NSColor(hex: "#FCF8EE"), currentLine: NSColor(hex: "#EFE8D2").withAlphaComponent(0.6),
+                tokens: [
+                    .keyword: NSColor(hex: "#7A5A16"), .type: NSColor(hex: "#7A5A16"),
+                    .string: NSColor(hex: "#247B5F"), .number: NSColor(hex: "#3F7B24"),
+                    .comment: NSColor(hex: "#766B52"), .attribute: NSColor(hex: "#7A5A16"),
+                    .function: NSColor(hex: "#962C95"), .property: NSColor(hex: "#2A241B"),
+                    .tag: NSColor(hex: "#7A5A16"), .attributeName: NSColor(hex: "#962C95"),
+                    .heading: NSColor(hex: "#7A5A16"), .link: NSColor(hex: "#7A5A16"),
+                    .emphasis: NSColor(hex: "#962C95"),
+                ]
+            )
+        }
         if theme == .monokai {
             return EditorPalette(
                 isDark: true, background: background, text: NSColor(hex: "#F8F8F2"),

@@ -7,6 +7,8 @@ public enum AppTheme: String, Codable, CaseIterable, Identifiable, Sendable {
     case midnight = "midnight"
     case cyberpunk = "cyberpunk"
     case monokai = "monokai"
+    case noirGold = "noirGold"
+    case noirGoldLight = "noirGoldLight"
 
     public var id: String { rawValue }
 
@@ -18,6 +20,8 @@ public enum AppTheme: String, Codable, CaseIterable, Identifiable, Sendable {
         case .midnight: return "Midnight Deep Blue"
         case .cyberpunk: return "Cyberpunk Neon"
         case .monokai: return "Monokai Pro"
+        case .noirGold: return "Noir Gold"
+        case .noirGoldLight: return "Noir Gold Light"
         }
     }
 }
@@ -29,6 +33,8 @@ public enum AccentColorChoice: String, Codable, CaseIterable, Identifiable, Send
     case amber = "amber"
     case coral = "coral"
     case cyan = "cyan"
+    case noirGold = "noirGold"
+    case noirGoldLight = "noirGoldLight"
 
     public var id: String { rawValue }
 
@@ -40,6 +46,8 @@ public enum AccentColorChoice: String, Codable, CaseIterable, Identifiable, Send
         case .amber: return "Amber Gold"
         case .coral: return "Coral Sunset"
         case .cyan: return "Cyber Cyan"
+        case .noirGold: return "Noir Gold"
+        case .noirGoldLight: return "Noir Gold Deep"
         }
     }
 
@@ -51,6 +59,20 @@ public enum AccentColorChoice: String, Codable, CaseIterable, Identifiable, Send
         case .amber: return "#F59E0B"
         case .coral: return "#F43F5E"
         case .cyan: return "#06B6D4"
+        case .noirGold: return "#D9B45B"
+        case .noirGoldLight: return "#7A5A16"
+        }
+    }
+}
+
+extension AppTheme {
+    /// The accent to use after this theme is picked. Noir Gold brings its gold with it; leaving
+    /// it drops the gold again. Any other accent choice is the user's and is kept.
+    public func pairedAccent(current: AccentColorChoice) -> AccentColorChoice {
+        switch self {
+        case .noirGold: return .noirGold
+        case .noirGoldLight: return .noirGoldLight
+        default: return current == .noirGold || current == .noirGoldLight ? .purple : current
         }
     }
 }
