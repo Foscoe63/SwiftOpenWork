@@ -9,6 +9,9 @@ public enum AppTheme: String, Codable, CaseIterable, Identifiable, Sendable {
     case monokai = "monokai"
     case noirGold = "noirGold"
     case noirGoldLight = "noirGoldLight"
+    case gruvbox = "gruvbox"
+    case gruvboxMedium = "gruvboxMedium"
+    case gruvboxLight = "gruvboxLight"
 
     public var id: String { rawValue }
 
@@ -22,6 +25,9 @@ public enum AppTheme: String, Codable, CaseIterable, Identifiable, Sendable {
         case .monokai: return "Monokai Pro"
         case .noirGold: return "Noir Gold"
         case .noirGoldLight: return "Noir Gold Light"
+        case .gruvbox: return "Gruvbox"
+        case .gruvboxMedium: return "Gruvbox Medium"
+        case .gruvboxLight: return "Gruvbox Light"
         }
     }
 }
@@ -35,6 +41,9 @@ public enum AccentColorChoice: String, Codable, CaseIterable, Identifiable, Send
     case cyan = "cyan"
     case noirGold = "noirGold"
     case noirGoldLight = "noirGoldLight"
+    case gruvbox = "gruvbox"
+    case gruvboxMedium = "gruvboxMedium"
+    case gruvboxLight = "gruvboxLight"
 
     public var id: String { rawValue }
 
@@ -48,6 +57,9 @@ public enum AccentColorChoice: String, Codable, CaseIterable, Identifiable, Send
         case .cyan: return "Cyber Cyan"
         case .noirGold: return "Noir Gold"
         case .noirGoldLight: return "Noir Gold Deep"
+        case .gruvbox: return "Gruvbox"
+        case .gruvboxMedium: return "Gruvbox Medium"
+        case .gruvboxLight: return "Gruvbox Light"
         }
     }
 
@@ -61,18 +73,28 @@ public enum AccentColorChoice: String, Codable, CaseIterable, Identifiable, Send
         case .cyan: return "#06B6D4"
         case .noirGold: return "#D9B45B"
         case .noirGoldLight: return "#7A5A16"
+        case .gruvbox: return "#df8f48"
+        case .gruvboxMedium: return "#e6964f"
+        case .gruvboxLight: return "#9d5300"
         }
     }
 }
 
 extension AppTheme {
-    /// The accent to use after this theme is picked. Noir Gold brings its gold with it; leaving
-    /// it drops the gold again. Any other accent choice is the user's and is kept.
+    /// The accent to use after this theme is picked. Noir Gold and Gruvbox bring their own accent
+    /// with them; leaving one drops it again. Any other accent choice is the user's and is kept.
     public func pairedAccent(current: AccentColorChoice) -> AccentColorChoice {
         switch self {
         case .noirGold: return .noirGold
         case .noirGoldLight: return .noirGoldLight
-        default: return current == .noirGold || current == .noirGoldLight ? .purple : current
+        case .gruvbox: return .gruvbox
+        case .gruvboxMedium: return .gruvboxMedium
+        case .gruvboxLight: return .gruvboxLight
+        default:
+            switch current {
+            case .noirGold, .noirGoldLight, .gruvbox, .gruvboxMedium, .gruvboxLight: return .purple
+            default: return current
+            }
         }
     }
 }

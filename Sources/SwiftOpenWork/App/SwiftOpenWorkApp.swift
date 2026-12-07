@@ -248,8 +248,8 @@ public struct SwiftOpenWorkApp: App {
 
     private func colorScheme(for theme: AppTheme) -> ColorScheme? {
         switch theme {
-        case .light, .noirGoldLight: return .light
-        case .dark, .midnight, .cyberpunk, .monokai, .noirGold: return .dark
+        case .light, .noirGoldLight, .gruvboxLight: return .light
+        case .dark, .midnight, .cyberpunk, .monokai, .noirGold, .gruvbox, .gruvboxMedium: return .dark
         case .system: return nil
         }
     }

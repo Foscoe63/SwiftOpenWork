@@ -19,8 +19,8 @@ struct EditorPalette {
     static func make(theme: AppTheme) -> EditorPalette {
         let dark: Bool = {
             switch theme {
-            case .light, .noirGoldLight: return false
-            case .dark, .midnight, .cyberpunk, .monokai, .noirGold: return true
+            case .light, .noirGoldLight, .gruvboxLight: return false
+            case .dark, .midnight, .cyberpunk, .monokai, .noirGold, .gruvbox, .gruvboxMedium: return true
             case .system:
                 return NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             }
@@ -34,6 +34,9 @@ struct EditorPalette {
             case .monokai: return NSColor(hex: "#272822")
             case .noirGold: return NSColor(hex: "#110E0C")
             case .noirGoldLight: return NSColor(hex: "#F9F4E6")
+            case .gruvbox: return NSColor(hex: "#110b06")
+            case .gruvboxMedium: return NSColor(hex: "#2d231b")
+            case .gruvboxLight: return NSColor(hex: "#faf5f1")
             case .system: return dark ? NSColor(hex: "#1E1E22") : NSColor(hex: "#FFFFFF")
             }
         }()
