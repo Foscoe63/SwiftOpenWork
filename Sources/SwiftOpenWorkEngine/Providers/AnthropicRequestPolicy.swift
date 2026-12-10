@@ -29,11 +29,14 @@ public enum AnthropicRequestPolicy {
     private static let adaptiveOnlyPrefixes = [
         "claude-fable-5", "claude-mythos-5", "claude-mythos-preview",
         "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
-        "claude-sonnet-5",
+        "claude-sonnet-5", "claude-haiku-5",
     ]
 
-    /// Only Sonnet 5 lets thinking be switched off; the others return a 400 for it.
-    private static let canDisableThinking = ["claude-sonnet-5"]
+    /// Sonnet 5 and Haiku 5.5 let thinking be switched off; the others return a 400 for it.
+    /// Sonnet 5.5 is the exception inside the Sonnet 5 prefix: it rejects `disabled` and takes
+    /// `between_tools` instead.
+    private static let canDisableThinking = ["claude-sonnet-5", "claude-haiku-5"]
+    private static let disablesWithBetweenTools = ["claude-sonnet-5-5"]
 
     public static func isAdaptiveOnly(_ modelId: String) -> Bool {
         let id = modelId.lowercased()
@@ -93,7 +96,9 @@ public enum AnthropicRequestPolicy {
             var shape = Shape()   // sampling left at the model's defaults, thinking left on
             switch effort {
             case .off:
-                if canDisableThinking.contains(where: { modelId.lowercased().hasPrefix($0) }) {
+                if disablesWithBetweenTools.contains(where: { modelId.lowercased().hasPrefix($0) }) {
+                    shape.thinking = ["type": "between_tools"]
+                } else if canDisableThinking.contains(where: { modelId.lowercased().hasPrefix($0) }) {
                     shape.thinking = ["type": "disabled"]
                 } else {
                     // Can't be turned off; the closest thing is the least of it.
