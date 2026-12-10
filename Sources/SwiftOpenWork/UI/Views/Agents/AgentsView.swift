@@ -449,14 +449,18 @@ public struct AgentEditModalView: View {
     @ObservedObject var appState: AppState
     var onSave: (Agent) -> Void
     var onCancel: () -> Void
-    /// Headings the person has opened. Every heading starts collapsed: "identity", "persona", "hierarchy",
-    /// "tools", "mcp", "mcp:<server id>", "skills", "llm".
-    @State private var expandedSections: Set<String> = []
+    /// Headings the person has opened, comma separated and kept between launches. Every heading starts collapsed:
+    /// "identity", "persona", "hierarchy", "tools", "mcp", "mcp:<server id>", "skills", "llm".
+    @AppStorage("agentEditor.openSections") private var openSections = ""
+
+    private var expandedSections: Set<String> { Set(openSections.split(separator: ",").map(String.init)) }
 
     private func isExpanded(_ key: String) -> Bool { expandedSections.contains(key) }
 
     private func toggleSection(_ key: String) {
-        if expandedSections.contains(key) { expandedSections.remove(key) } else { expandedSections.insert(key) }
+        var open = expandedSections
+        if open.remove(key) == nil { open.insert(key) }
+        openSections = open.sorted().joined(separator: ",")
     }
 
     private func collapsibleHeading(_ title: String, key: String, font: Font) -> some View {
