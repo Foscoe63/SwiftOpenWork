@@ -30,6 +30,7 @@ public enum ToolCallRepair {
         "preview_stop", "agent_spawn", "agent_message", "memory_store", "memory_recall", "mcp_call", "mcp_describe", "tool_describe", "skill_load", "mcp_resources", "recall_output", "propose_team_memory", "search_team_memory",
         "gmail_list", "google_calendar_list", "code_mode",
         "mac_reminders_list", "mac_reminders_add", "mac_reminders_complete", "mac_calendar_list", "mac_calendar_add", "mac_contacts_search", "mac_notes_search", "mac_notes_read", "mac_notes_create", "mac_music", "mac_mail_unread",
+        "computer_screenshot", "computer_click", "computer_type", "computer_key", "computer_scroll",
     ]
 
     /// First entry is the canonical name; the rest are spellings that resolve to it.
@@ -118,6 +119,7 @@ public enum ToolCallRepair {
         "rename_symbol", "preview_start", "run_app", "git_commit", "worktree_create",
         "worktree_remove", "worktree_merge", "setup_xcode_language_server", "terminal_command", "mcp_call",
         "revert_changes", "agent_spawn", "send_input", "pr_create", "document_create",
+        "computer_click", "computer_type", "computer_key", "computer_scroll",
     ]
 
     public static func isBlockedInPlanMode(_ raw: String) -> Bool {

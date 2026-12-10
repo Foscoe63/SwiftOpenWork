@@ -658,6 +658,19 @@ public struct AgentEditModalView: View {
 
                     Divider()
 
+                    // Computer control: a switch of its own, outside the tool list, so no preset turns it on.
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Computer control", isOn: Binding(
+                            get: { draft.computerControl == true },
+                            set: { draft.computerControl = $0 ? true : nil }
+                        ))
+                        .font(.system(size: 12, weight: .bold))
+                        Text("Lets this agent see your main display and use the mouse and keyboard. Screenshots go to its model. Every click, keystroke and scroll asks you first. Needs a model that can see images, plus Screen Recording and Accessibility permission.")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     // Allowed Tools
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
