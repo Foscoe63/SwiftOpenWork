@@ -91,8 +91,17 @@ final class LocalAPIServerTests: XCTestCase {
         if auth { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         if let body { request.httpBody = Data(body.utf8); request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
-        return ((response as! HTTPURLResponse).statusCode, String(decoding: data, as: UTF8.self))
+        // `start` returns before the listener is necessarily accepting, so a refused connection is retried.
+        var attempts = 0
+        while true {
+            do {
+                let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+                return ((response as! HTTPURLResponse).statusCode, String(decoding: data, as: UTF8.self))
+            } catch let error as URLError where error.code == .cannotConnectToHost && attempts < 20 {
+                attempts += 1
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
     }
 
     func testHealthNeedsNoTokenButEverythingElseDoes() async throws {
