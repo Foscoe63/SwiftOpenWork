@@ -272,7 +272,7 @@ extension SettingsView {
 
             // MARK: - NATIVE HARDWARE EXTENSIONS
             SettingsCard(title: "Built-In Hardware & System Extensions", description: "Hardware-accelerated capabilities on Apple Silicon", icon: "cpu.fill") {
-                SettingsRow(title: "Voice Input (Whisper / Speech Recognition)", subtitle: "Dictate prompts using microphone input", icon: "mic.fill") {
+                SettingsRow(title: "Voice Input", subtitle: "Dictate prompts using microphone input", icon: "mic.fill") {
                     Toggle("", isOn: Binding(
                         get: { appState.settings.voiceInputEnabled },
                         set: { val in
@@ -281,6 +281,11 @@ extension SettingsView {
                         }
                     ))
                     .toggleStyle(.switch)
+                }
+
+                if appState.settings.voiceInputEnabled {
+                    WhisperSettingsView()
+                        .padding(.leading, 32)
                 }
 
                 SettingsRow(title: "Speech Synthesis", subtitle: "Read assistant replies aloud using macOS native TTS", icon: "speaker.wave.2.fill") {
