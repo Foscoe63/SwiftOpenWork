@@ -50,6 +50,15 @@ extension AgentTurn {
     }
 
     /// The built-in tools that are switched on, and the MCP tools this agent may use.
+    /// Computer control follows the agent's own switch, not its tool list. The model has to be able
+    /// to see, or it would be clicking blind.
+    func appendComputerTools() {
+        guard agent.computerControl == true, model.supportsVision else { return }
+        for tool in ComputerToolCatalog.tools where !availableTools.contains(where: { $0.name == tool.name }) {
+            availableTools.append(tool)
+        }
+    }
+
     func loadTools() async {
         planModeActive = loadedSettings.planModeEnabled
         let allCatalogTools = PersistenceManager.shared.loadTools()
@@ -66,6 +75,7 @@ extension AgentTurn {
         // agent with 27 boxes ticked was still sent every built-in tool the workspace had on.
         availableTools = Self.restrictToAllowlist(availableTools, allowed: agent.allowedToolIds)
         if !loadedSettings.enableCodeMode { availableTools.removeAll { $0.name == "code_mode" } }
+        appendComputerTools()
 
         // Casual / inventory turns must not wait on npx cold starts.
         casualChat = MCPClientManager.isCasualChatPrompt(lastPrompt)

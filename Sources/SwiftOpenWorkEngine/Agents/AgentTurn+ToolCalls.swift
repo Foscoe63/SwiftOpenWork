@@ -497,6 +497,7 @@ extension AgentTurn {
         PersistenceManager.shared.saveSettings(settings)
         availableTools = PersistenceManager.shared.loadTools().filter(\.isEnabled)
         _ = ToolSchemaCatalog.ensureParityTools(in: &availableTools)
+        appendComputerTools()
         for t in mcpTools {
             if !availableTools.contains(where: { $0.id == t.id || $0.name == t.name }) {
                 availableTools.append(t)

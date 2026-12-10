@@ -1310,6 +1310,8 @@ public final class AgentRunner {
             "exit_plan_mode", "fetch_url",
             "file_read", "read_file", "document_extract", "extract_document", "read_pdf_or_image",
             "grep", "search_code", "code_search",
+            // The mouse and keyboard are asked about every time, whatever the level or rules say.
+            "computer_click", "computer_type", "computer_key", "computer_scroll",
         ]
         if let verdict = PermissionRules.verdict(toolName: toolName, argumentsJson: argumentsJson, workspaceRoot: workspaceRoot) {
             switch verdict.action {
@@ -1391,6 +1393,8 @@ public final class AgentRunner {
             // `requiresApproval` was set on these in the catalog and read by nothing, so they ran
             // without asking. Launching an arbitrary binary is exactly what should ask.
             return "Launches an app or executable on your Mac."
+        case "computer_click", "computer_type", "computer_key", "computer_scroll":
+            return "Uses your mouse and keyboard in the app in front of this one."
         case "git_commit":
             return "Commits changes in an agent worktree."
         case "pr_create":

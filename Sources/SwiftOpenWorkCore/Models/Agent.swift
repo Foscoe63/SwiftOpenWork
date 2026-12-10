@@ -92,6 +92,9 @@ public struct Agent: Identifiable, Codable, Hashable, Sendable {
     /// Set for an agent that is another program, reached over ACP. nil for the app's own agents,
     /// and for every agent saved before this existed.
     public var externalAgent: ExternalAgentConfig?
+    /// Lets this agent see the screen and use the mouse and keyboard. nil means off, which is also
+    /// what every agent saved before this existed decodes to.
+    public var computerControl: Bool? = nil
 
     public init(
         id: String = UUID().uuidString,
