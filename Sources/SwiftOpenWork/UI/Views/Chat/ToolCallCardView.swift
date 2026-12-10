@@ -76,7 +76,9 @@ public struct ToolCallCardView: View {
                     Text("(\(toolCall.argumentsJson))")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(.secondary)
-                        .lineLimit(needsApproval ? 3 : 1)
+                        // Wraps rather than being cut after one line; opening the card shows all of it.
+                        .lineLimit(isExpanded ? nil : (needsApproval ? 3 : 2))
+                        .multilineTextAlignment(.leading)
 
                     Spacer()
 
