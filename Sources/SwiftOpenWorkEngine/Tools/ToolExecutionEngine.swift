@@ -1608,6 +1608,8 @@ public final class ProcessExitWaiter: @unchecked Sendable {
 public final class ShellOutputState: @unchecked Sendable {
     let lock = NSLock()
     var data = Data()
+    /// The newest bytes once `data` (the start of the output) is full: errors and summaries come last.
+    private var tail = Data()
     var timedOut = false
     var wasTruncated = false
     let maxBytes: Int
@@ -1619,13 +1621,15 @@ public final class ShellOutputState: @unchecked Sendable {
     public func append(_ chunk: Data) {
         lock.lock()
         defer { lock.unlock() }
-        guard data.count < maxBytes else {
+        let headLimit = maxBytes * 3 / 10
+        let tailLimit = maxBytes - headLimit
+        let room = max(0, headLimit - data.count)
+        data.append(chunk.prefix(room))
+        tail.append(chunk.dropFirst(room))
+        if tail.count > tailLimit {
             wasTruncated = true
-            return
-        }
-        data.append(chunk)
-        if data.count > maxBytes {
-            wasTruncated = true
+            // Trimmed in batches, so a chatty command does not copy the buffer on every read.
+            if tail.count > tailLimit * 2 { tail = Data(tail.suffix(tailLimit)) }
         }
     }
 
@@ -1638,9 +1642,16 @@ public final class ShellOutputState: @unchecked Sendable {
     public func finalize() -> (output: String, didTimeOut: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        var text = String(data: data, encoding: .utf8) ?? ""
+        let kept = tail.suffix(maxBytes - maxBytes * 3 / 10)
+        // Lossy decoding: a cut through a multi-byte character, or one stray byte, must not
+        // turn the whole output into nothing.
+        let text: String
         if wasTruncated {
-            text += "\n...[output truncated after \(maxBytes) bytes]"
+            text = String(decoding: data, as: UTF8.self)
+                + "\n...[output truncated: the middle is left out]...\n"
+                + String(decoding: kept, as: UTF8.self)
+        } else {
+            text = String(decoding: data + kept, as: UTF8.self)
         }
         return (text, timedOut)
     }

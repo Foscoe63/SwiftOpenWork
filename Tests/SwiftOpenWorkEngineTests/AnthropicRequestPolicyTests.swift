@@ -63,4 +63,20 @@ final class AnthropicRequestPolicyTests: XCTestCase {
         XCTAssertFalse(AnthropicRequestPolicy.isAdaptiveOnly("claude-sonnet-4-6"))
         XCTAssertFalse(AnthropicRequestPolicy.isAdaptiveOnly("claude-haiku-4-5"))
     }
+
+    func testSonnet55TurnsThinkingOffWithBetweenTools() {
+        XCTAssertEqual(shape("claude-sonnet-5-5", effort: .off).thinking?["type"] as? String, "between_tools")
+        XCTAssertNil(shape("claude-sonnet-5-5", effort: .off).temperature)
+        XCTAssertEqual(shape("claude-sonnet-5-5").thinking?["type"] as? String, "adaptive")
+    }
+
+    func testHaiku55TakesNoBudgetOrSampling() {
+        for effort in [ReasoningEffort.off, .low, .medium, .high] {
+            let s = shape("claude-haiku-5-5", effort: effort)
+            XCTAssertNil(s.temperature)
+            XCTAssertNil(s.topP)
+            XCTAssertNil(s.thinking?["budget_tokens"])
+        }
+        XCTAssertEqual(shape("claude-haiku-5-5", effort: .off).thinking?["type"] as? String, "disabled")
+    }
 }
