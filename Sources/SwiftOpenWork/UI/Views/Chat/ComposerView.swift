@@ -702,8 +702,13 @@ public struct ComposerView: View {
                 // that toggle was stored and never read, so this was drawn whatever it said.
                 if appState.settings.voiceInputEnabled {
                     Button {
+                        // Whisper returns one finished piece of text, so keep what was already typed.
+                        // Apple's recognition streams the whole utterance, which replaces the field.
+                        let appends = WhisperPreferences.usesWhisper
                         voiceEngine.toggleDictation { spokenText in
-                            appState.composerText = spokenText
+                            appState.composerText = appends && !appState.composerText.isEmpty
+                                ? appState.composerText + " " + spokenText
+                                : spokenText
                         }
                     } label: {
                         Image(systemName: voiceEngine.isRecording ? "waveform.circle.fill" : "mic.fill")
@@ -714,7 +719,8 @@ public struct ComposerView: View {
                             .cornerRadius(6)
                     }
                     .buttonStyle(.hitTestable)
-                    .help(voiceEngine.isRecording ? "Stop Dictation" : "Dictate with Voice (macOS STT)")
+                    .disabled(voiceEngine.isTranscribing)
+                    .help(voiceEngine.isTranscribing ? "Transcribing…" : voiceEngine.isRecording ? "Stop Dictation" : "Dictate with Voice")
                     .onReceive(voiceEngine.$lastError.compactMap { $0 }) { message in
                         appState.showToast(message)
                         voiceEngine.lastError = nil

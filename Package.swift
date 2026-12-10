@@ -36,6 +36,8 @@ let package = Package(
         // A real terminal emulator and PTY for the Terminal tab, so interactive programs work.
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.2.0"),
         .package(url: "https://github.com/huggingface/swift-transformers.git", from: "1.3.0"),
+        // On-device Whisper dictation.
+        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.1"),
         // Not imported directly: declared only to cap the version. swift-collections 1.7 needs a
         // newer standard library (BorrowingIteratorProtocol, Iterable) than the current toolchain.
         .package(url: "https://github.com/apple/swift-collections.git", .upToNextMinor(from: "1.6.0")),
@@ -88,6 +90,7 @@ let package = Package(
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),
+                .product(name: "WhisperKit", package: "argmax-oss-swift"),
             ],
             path: "Sources/SwiftOpenWorkEngine"
         ),

@@ -206,6 +206,7 @@
 		BF1CEB65C0CD595FA7DD45C5 /* SubAgentToolPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF1FC05D5A8B1AE67C9F1A8D /* SubAgentToolPolicyTests.swift */; };
 		C02E443D4F4C501B6BE7C8CA /* MCPModernTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BCAECD14642711FB36F6C98 /* MCPModernTests.swift */; };
 		C0D503F3ABBA71043E12EC3F /* MilestoneCompactionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F3A94ECD128CF13DC6FD701 /* MilestoneCompactionTests.swift */; };
+		C103521CAEDA9915BC903A10 /* WhisperSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A1EBB38255E3441A4ADC659 /* WhisperSettingsView.swift */; };
 		C163A36D217E2FF2FF597E69 /* MLXVariantFinderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED9E49689D9F455E61CE00 /* MLXVariantFinderTests.swift */; };
 		C1F7BF9804AAC256AB8DE1D0 /* KnownModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 568FCB0B5700FB39FDCC4FE6 /* KnownModelsTests.swift */; };
 		C32610E3286B7BF00DE23D97 /* CommandReviewerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AF108CDB59D79AF4BFF5490 /* CommandReviewerTests.swift */; };
@@ -457,6 +458,7 @@
 		844AF22FD319E171A2F1420C /* SideBySideDiffReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SideBySideDiffReviewView.swift; sourceTree = "<group>"; };
 		8621B6761717360FDDA9E27C /* MacAppsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAppsTests.swift; sourceTree = "<group>"; };
 		865639E2AE904B2482598C3B /* WindowLayoutStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowLayoutStore.swift; sourceTree = "<group>"; };
+		8A1EBB38255E3441A4ADC659 /* WhisperSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhisperSettingsView.swift; sourceTree = "<group>"; };
 		8B8AFC15F12AD0B587D8476C /* RoundCapExtensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundCapExtensionTests.swift; sourceTree = "<group>"; };
 		8BB1F03F60F9CACE712B1770 /* AgentTerminalHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTerminalHost.swift; sourceTree = "<group>"; };
 		8C374EDB6CA8A0C50D010A50 /* TeamMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeamMapView.swift; sourceTree = "<group>"; };
@@ -929,6 +931,7 @@
 				A1340790F94328D727AE36D7 /* SettingsView+System.swift */,
 				6EA0EFA21CC01B31CF68136B /* SkillsAndMcpModals.swift */,
 				B2E11BA0F8504724190D4365 /* TelegramChannelCard.swift */,
+				8A1EBB38255E3441A4ADC659 /* WhisperSettingsView.swift */,
 				C07B117D655BB36CCE346C1D /* WorkspaceRulesCard.swift */,
 			);
 			path = Settings;
@@ -1532,6 +1535,7 @@
 				C79D9734BED8322ABF154367 /* ViewExtensions.swift in Sources */,
 				B131372344581C6D3F195490 /* VisualDiffInspectorView.swift in Sources */,
 				7BCD81413D0F201F52F46229 /* WatchFoldersView.swift in Sources */,
+				C103521CAEDA9915BC903A10 /* WhisperSettingsView.swift in Sources */,
 				A03E2F2ADC90997B5BACA887 /* WindowLayoutStore.swift in Sources */,
 				17BBD5AA40E302B438B08139 /* WorkspaceRulesCard.swift in Sources */,
 				1DE94E2EA353B748E9B8DD42 /* WorkspaceSwitcherMenu.swift in Sources */,

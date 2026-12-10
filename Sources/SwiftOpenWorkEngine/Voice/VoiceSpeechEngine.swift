@@ -9,6 +9,8 @@ public final class VoiceSpeechEngine: NSObject, ObservableObject, AVSpeechSynthe
     public static let shared = VoiceSpeechEngine()
 
     @Published public var isRecording: Bool = false
+    /// Whisper only: recording has ended and the text is being worked out.
+    @Published public var isTranscribing: Bool = false
     @Published public var isSpeaking: Bool = false
     @Published public var transcript: String = ""
     @Published public var audioLevels: Float = 0.0
@@ -27,16 +29,54 @@ public final class VoiceSpeechEngine: NSObject, ObservableObject, AVSpeechSynthe
         speechSynthesizer.delegate = self
     }
 
-    public func toggleDictation(onResult: @escaping (String) -> Void) {
-        if isRecording {
+    public func toggleDictation(onResult: @escaping @MainActor (String) -> Void) {
+        if isTranscribing { return }
+        if whisper.isRecording {
+            finishWhisper(onResult: onResult)
+        } else if isRecording {
             stopRecording()
         } else {
             startRecording(onResult: onResult)
         }
     }
 
-    public func startRecording(onResult: @escaping (String) -> Void) {
-        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+    private let whisper = WhisperRecorder()
+
+    private func startWhisper() {
+        Task {
+            if let message = await whisper.start() {
+                lastError = message
+            } else {
+                isRecording = true
+            }
+        }
+    }
+
+    private func finishWhisper(onResult: @escaping @MainActor (String) -> Void) {
+        isRecording = false
+        isTranscribing = true
+        Task {
+            do {
+                let text = try await whisper.finish()
+                if !text.isEmpty {
+                    transcript = text
+                    onResult(text)
+                }
+            } catch {
+                lastError = "Whisper could not transcribe that: \(error.localizedDescription)"
+            }
+            isTranscribing = false
+        }
+    }
+
+    public func startRecording(onResult: @escaping @MainActor (String) -> Void) {
+        if WhisperPreferences.usesWhisper {
+            startWhisper()
+            return
+        }
+        // The system calls these handlers on background threads. Without `@Sendable` they inherit
+        // this class's main-actor isolation and the runtime check traps on the first call.
+        SFSpeechRecognizer.requestAuthorization { @Sendable [weak self] status in
             DispatchQueue.main.async {
                 guard status == .authorized else {
                     // Was a `print`, so a denied permission made the mic button do nothing at all.
@@ -45,36 +85,58 @@ public final class VoiceSpeechEngine: NSObject, ObservableObject, AVSpeechSynthe
                         : "Dictation needs Speech Recognition access — allow SwiftOpenWork in System Settings › Privacy & Security."
                     return
                 }
+                self?.requestMicrophone(onResult: onResult)
+            }
+        }
+    }
+
+    private func requestMicrophone(onResult: @escaping @MainActor (String) -> Void) {
+        AVCaptureDevice.requestAccess(for: .audio) { @Sendable [weak self] granted in
+            DispatchQueue.main.async {
+                guard granted else {
+                    self?.lastError = "Dictation needs Microphone access — allow SwiftOpenWork in System Settings › Privacy & Security."
+                    return
+                }
                 self?.beginAudioCapture(onResult: onResult)
             }
         }
     }
 
-    private func beginAudioCapture(onResult: @escaping (String) -> Void) {
+    private func beginAudioCapture(onResult: @escaping @MainActor (String) -> Void) {
         stopRecording()
 
         audioEngine = AVAudioEngine()
         let node = audioEngine.inputNode
         let recordingFormat = node.outputFormat(forBus: 0)
+        // With no input device the format is empty, and installing a tap on it raises an exception.
+        guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
+            lastError = "No microphone is available."
+            return
+        }
 
         recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
         guard let request = recognitionRequest else { return }
         request.shouldReportPartialResults = true
 
-        recognitionTask = speechRecognizer?.recognitionTask(with: request) { [weak self] result, error in
-            guard let self = self else { return }
-            if let res = result {
-                let text = res.bestTranscription.formattedString
-                self.transcript = text
-                onResult(text)
-            }
-            if error != nil || (result?.isFinal ?? false) {
-                self.stopRecording()
+        recognitionTask = speechRecognizer?.recognitionTask(with: request) { @Sendable [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let finished = error != nil || (result?.isFinal ?? false)
+            Task { @MainActor in
+                guard let self else { return }
+                if let text {
+                    self.transcript = text
+                    onResult(text)
+                }
+                if finished {
+                    self.stopRecording()
+                }
             }
         }
 
-        node.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-            self?.recognitionRequest?.append(buffer)
+        // The tap runs on the audio thread, so it holds the request itself rather than `self`.
+        nonisolated(unsafe) let sink = request
+        node.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { @Sendable buffer, _ in
+            sink.append(buffer)
         }
 
         audioEngine.prepare()
@@ -88,6 +150,7 @@ public final class VoiceSpeechEngine: NSObject, ObservableObject, AVSpeechSynthe
     }
 
     public func stopRecording() {
+        whisper.cancel()
         if audioEngine.isRunning {
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
