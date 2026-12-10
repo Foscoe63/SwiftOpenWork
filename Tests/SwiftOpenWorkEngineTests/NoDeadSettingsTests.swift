@@ -89,7 +89,11 @@ final class NoDeadSettingsTests: XCTestCase {
     /// The other half: a field nothing exposes is unreachable configuration.
     func testEverySettingIsReachableFromTheUI() throws {
         let fields = try declaredFields()
-        let settingsView = try SourceTree.settingsViewSource()
+        // Some pages put their controls in a card of their own, in the same folder.
+        let cards = SourceTree.swiftFiles
+            .filter { $0.deletingLastPathComponent().lastPathComponent == "Settings" && $0.lastPathComponent.hasSuffix("Card.swift") }
+            .map(\.lastPathComponent)
+        let settingsView = try SourceTree.settingsViewSource() + "\n" + SourceTree.read(cards)
         let notUserFacing: Set<String> = [
             // Set implicitly by switching workspace, not by a control.
             "defaultWorkspaceId",

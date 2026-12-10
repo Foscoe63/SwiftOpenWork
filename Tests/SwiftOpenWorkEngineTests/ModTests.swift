@@ -368,6 +368,10 @@ final class ModTests: XCTestCase {
 /// SwiftOpenWork never told mods a subagent had started. Skipped where it isn't installed.
 @MainActor
 final class HelperDeskTests: XCTestCase {
+    // Checks the mods installed on this Mac, so it asks for the real home that test runs otherwise do not use.
+    override func setUp() async throws { ModPaths.homeOverride = NSHomeDirectory() }
+    override func tearDown() async throws { ModPaths.homeOverride = nil }
+
     static func flatten(_ node: ModNode) -> String {
         switch node {
         case .text(let s): return s
@@ -407,6 +411,10 @@ final class HelperDeskTests: XCTestCase {
 /// against the real engine, so a regression in compatibility shows up here. Skipped where there are none.
 @MainActor
 final class ModCompatibilityTests: XCTestCase {
+    // Checks the mods installed on this Mac, so it asks for the real home that test runs otherwise do not use.
+    override func setUp() async throws { ModPaths.homeOverride = NSHomeDirectory() }
+    override func tearDown() async throws { ModPaths.homeOverride = nil }
+
     func testEveryGrizzyCodeModOnThisMacLoads() async throws {
         let dir = NSHomeDirectory() + "/.GrizzyCode/mods"
         let manifests = ModDiscovery.discover().filter { $0.root.hasPrefix(dir) }

@@ -14,7 +14,13 @@ enum ModPaths {
     static let grizzySource = "GrizzyCode"
 
     nonisolated(unsafe) static var homeOverride: String?
-    static var home: String { homeOverride ?? FileManager.default.homeDirectoryForCurrentUser.path }
+    /// An empty home for test runs: without it every test that starts the app ran the person's own mods,
+    /// which add model calls and refuse turns, so results depended on the machine.
+    private static let testHome = FileManager.default.temporaryDirectory
+        .appendingPathComponent("SwiftOpenWork-test-home-\(ProcessInfo.processInfo.processIdentifier)").path
+    static var home: String {
+        homeOverride ?? (AppIdentity.isHostedByTests ? testHome : FileManager.default.homeDirectoryForCurrentUser.path)
+    }
     static func path(_ parts: String...) -> String { parts.reduce(home) { ($0 as NSString).appendingPathComponent($1) } }
 
     static var nativeDir: String { path(".swiftopenwork", "mods") }
