@@ -9,7 +9,7 @@ PR #124 (`524df03`), built universal, signed (not notarized) and installed. Fixe
 microphone (system callbacks inherited main-actor isolation) and adds optional WhisperKit dictation.
 `Sources/SwiftOpenWorkEngine/Voice/WhisperDictation.swift` is the same file as GrizzyBot's
 `Sources/GrizzyBot/WhisperDictation.swift`; change both. Dictation was tried
-with a real microphone on 2026-12-11 and works; 1.21.0 is notarized and installed, not yet published. Full list in GrizzyBot's `HANDOFF.md`.
+with a real microphone on 2026-12-11 and works; 1.21.0 was released that day, notarized, and is installed. Full list in GrizzyBot's `HANDOFF.md`.
 
 ### CI fix (2026-12-11)
 
