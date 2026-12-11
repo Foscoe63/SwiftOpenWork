@@ -8,8 +8,8 @@ against this machine, not remembered.
 PR #124 (`524df03`), built universal, signed (not notarized) and installed. Fixes the crash on clicking the
 microphone (system callbacks inherited main-actor isolation) and adds optional WhisperKit dictation.
 `Sources/SwiftOpenWorkEngine/Voice/WhisperDictation.swift` is the same file as GrizzyBot's
-`Sources/GrizzyBot/WhisperDictation.swift`; change both. Open: dictation not yet
-tried with a real microphone. Full list in GrizzyBot's `HANDOFF.md`.
+`Sources/GrizzyBot/WhisperDictation.swift`; change both. Dictation was tried
+with a real microphone on 2026-12-11 and works; 1.21.0 is notarized and installed, not yet published. Full list in GrizzyBot's `HANDOFF.md`.
 
 ### CI fix (2026-12-11)
 
