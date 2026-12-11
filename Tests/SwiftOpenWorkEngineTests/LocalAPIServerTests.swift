@@ -78,9 +78,18 @@ final class LocalAPIServerTests: XCTestCase {
     private var port: UInt16 = 0
     private let server = LocalAPIServer()
 
-    override func setUpWithError() throws {
-        port = UInt16.random(in: 40_000...60_000)
-        try server.start(port: port, token: token, backend: StubBackend())
+    override func setUp() async throws {
+        // A random port can be taken, and `start` returns before the listener accepts, so wait for
+        // it and try another port if it never does.
+        for _ in 0..<5 {
+            port = UInt16.random(in: 40_000...48_000)
+            try server.start(port: port, token: token, backend: StubBackend())
+            for _ in 0..<500 where !server.isReady && server.isRunning {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            if server.isReady { return }
+        }
+        XCTFail("the server did not start listening")
     }
     override func tearDown() { server.stop() }
 
@@ -91,17 +100,8 @@ final class LocalAPIServerTests: XCTestCase {
         if auth { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         if let body { request.httpBody = Data(body.utf8); request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        // `start` returns before the listener is necessarily accepting, so a refused connection is retried.
-        var attempts = 0
-        while true {
-            do {
-                let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
-                return ((response as! HTTPURLResponse).statusCode, String(decoding: data, as: UTF8.self))
-            } catch let error as URLError where error.code == .cannotConnectToHost && attempts < 20 {
-                attempts += 1
-                try await Task.sleep(nanoseconds: 100_000_000)
-            }
-        }
+        let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+        return ((response as! HTTPURLResponse).statusCode, String(decoding: data, as: UTF8.self))
     }
 
     func testHealthNeedsNoTokenButEverythingElseDoes() async throws {
