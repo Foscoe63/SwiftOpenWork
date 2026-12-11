@@ -63,6 +63,7 @@ The short version. The full reference is in **[docs/FEATURES.md](docs/FEATURES.m
 - **Control and review** — Ask / Safe / Allow / Allow All approvals, permission rules, hooks, an OS-level shell sandbox, token and spend budgets, inline diffs, per-turn undo and an audit log
 - **Local first** — built-in Apple Silicon MLX engine with KV-cache reuse, plus Ollama, LM Studio, Splash, oMLX and any OpenAI-compatible or cloud provider. It can also serve the loaded model to other tools
 - **External agents** — run Claude Code, Codex, Gemini CLI, OpenCode or Goose as chat agents over ACP
+- **Voice** — dictate with Apple speech recognition or optional on-device Whisper (Settings, under Voice Input), and have replies read aloud
 - **Automations and Loops** — scheduled, on-launch and folder-watch triggers, and self-verifying multi-step workflows
 - **Editor and preview** — a built-in code editor with ghost-text suggestions, find in project, command palette and a live preview with console capture and click-to-pick
 - **Mods** — Claude Code–format function-hook plugins (also GrizzyCode's): panels, status lines, slash commands, agent tools and hooks around prompts, tool calls and turns, each in its own sandbox. A mod declares the permissions it needs and the trust prompt lists them. Settings → Mods. See [Mods](docs/FEATURES.md#mods) and the [authoring guide](docs/MODS.md)
