@@ -3,9 +3,13 @@ name: CI
 on:
   push:
     branches: [main]
+    # Notes and screenshots only. Markdown elsewhere (skills, resources) ships in the app and still runs.
+    paths-ignore: ['*.md', 'docs/**']
   # Every pull request, not only those into main: a stack of PRs, each based on the one before,
   # otherwise gets no CI until its bottom PR merges.
   pull_request:
+    # Notes and screenshots only. Markdown elsewhere (skills, resources) ships in the app and still runs.
+    paths-ignore: ['*.md', 'docs/**']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
