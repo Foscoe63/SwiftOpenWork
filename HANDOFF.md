@@ -3,6 +3,22 @@
 Written 2026-09-14, extended through 2026-09-19. Everything below is verified against the code and
 against this machine, not remembered.
 
+## Whisper dictation and microphone crash (2026-12-10)
+
+PR #124 (`524df03`), built universal, signed (not notarized) and installed. Fixes the crash on clicking the
+microphone (system callbacks inherited main-actor isolation) and adds optional WhisperKit dictation.
+`Sources/SwiftOpenWorkEngine/Voice/WhisperDictation.swift` is the same file as GrizzyBot's
+`Sources/GrizzyBot/WhisperDictation.swift`; change both. Open: dictation not yet
+tried with a real microphone. Full list in GrizzyBot's `HANDOFF.md`.
+
+### CI fix (2026-12-11)
+
+PR #125 (`ebd7b84`), rebuilt, signed (not notarized) and installed. Hooks and mod processes could get empty
+output, and their pipes stayed open until the timeout; both go through `Tools/PipeDrain.swift` now. The local
+server test waits for the listener (that failure was never reproduced). The full suite passed locally through
+`xcodebuild test`; CI passed on the PR and on `main`.
+`Vision/AppRunner.swift` reads output in a similar way and was left alone.
+
 ## Where things stand
 
 | Repo | Pushed | Tests |
