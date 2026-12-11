@@ -77,21 +77,19 @@ enum ModProcess {
             let outPipe = Pipe(), errPipe = Pipe(), inPipe = Pipe()
             process.standardOutput = outPipe; process.standardError = errPipe; process.standardInput = inPipe
             let collector = Collector()
-            outPipe.fileHandleForReading.readabilityHandler = { collector.addOut($0.availableData) }
-            errPipe.fileHandleForReading.readabilityHandler = { collector.addErr($0.availableData) }
+            let drain = PipeDrain()
+            drain.read(outPipe.fileHandleForReading) { collector.addOut($0) }
+            drain.read(errPipe.fileHandleForReading) { collector.addErr($0) }
             let done = NSLock()
             nonisolated(unsafe) var finished = false
             let finish: @Sendable (Int32, String) -> Void = { code, note in
                 done.lock(); defer { done.unlock() }
                 guard !finished else { return }
                 finished = true
-                outPipe.fileHandleForReading.readabilityHandler = nil
-                errPipe.fileHandleForReading.readabilityHandler = nil
-                // Whatever the process left in the pipes after it exited.
-                collector.addOut(outPipe.fileHandleForReading.availableData)
-                collector.addErr(errPipe.fileHandleForReading.availableData)
-                let (o, e, oc, ec) = collector.snapshot()
-                continuation.resume(returning: result(code, String(decoding: o, as: UTF8.self), String(decoding: e, as: UTF8.self) + note, oc, ec))
+                drain.finish {
+                    let (o, e, oc, ec) = collector.snapshot()
+                    continuation.resume(returning: result(code, String(decoding: o, as: UTF8.self), String(decoding: e, as: UTF8.self) + note, oc, ec))
+                }
             }
             process.terminationHandler = { p in finish(p.terminationStatus, "") }
             do { try process.run() } catch { finish(127, error.localizedDescription); return }

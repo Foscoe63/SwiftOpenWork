@@ -37,27 +37,27 @@ public enum SubprocessRunner {
             process.standardError = errPipe
 
             let box = Capture(limit: maxBytes)
-            outPipe.fileHandleForReading.readabilityHandler = { box.appendOut($0.availableData) }
-            errPipe.fileHandleForReading.readabilityHandler = { box.appendErr($0.availableData) }
+            let drain = PipeDrain()
+            drain.read(outPipe.fileHandleForReading) { box.appendOut($0) }
+            drain.read(errPipe.fileHandleForReading) { box.appendErr($0) }
 
             let once = Once()
             let complete: @Sendable (Bool) -> Void = { timedOut in
                 guard once.claim() else { return }
-                outPipe.fileHandleForReading.readabilityHandler = nil
-                errPipe.fileHandleForReading.readabilityHandler = nil
-                box.appendOut(outPipe.fileHandleForReading.availableData)
-                box.appendErr(errPipe.fileHandleForReading.availableData)
-                let captured = box.snapshot()
-                continuation.resume(returning: Result(
-                    exitCode: timedOut ? -1 : process.terminationStatus,
-                    stdout: captured.out, stderr: captured.err, timedOut: timedOut
-                ))
+                let exitCode = timedOut ? -1 : process.terminationStatus
+                drain.finish {
+                    let captured = box.snapshot()
+                    continuation.resume(returning: Result(
+                        exitCode: exitCode, stdout: captured.out, stderr: captured.err, timedOut: timedOut
+                    ))
+                }
             }
             process.terminationHandler = { _ in complete(false) }
             do {
                 try process.run()
             } catch {
                 _ = once.claim()
+                drain.finish(grace: 0) {}
                 continuation.resume(returning: Result(exitCode: 127, stdout: "", stderr: "could not start: \(error.localizedDescription)", timedOut: false))
                 return
             }

@@ -34,6 +34,9 @@ public final class LocalAPIServer: @unchecked Sendable {
 
     public private(set) var port: UInt16 = 0
     public var isRunning: Bool { listener != nil }
+    /// True once the listener is accepting connections. `start` returns before that.
+    var isReady: Bool { ready.withLock { $0 } }
+    private let ready = OSAllocatedUnfairLock(initialState: false)
 
     private var listener: NWListener?
     private var backend: LocalAPIBackend?
@@ -72,6 +75,7 @@ public final class LocalAPIServer: @unchecked Sendable {
         let listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
         listener.stateUpdateHandler = { [weak self] state in
+            if case .ready = state { self?.ready.withLock { $0 = true } }
             if case .failed = state { self?.stop() }
         }
         listener.start(queue: queue)
@@ -82,6 +86,7 @@ public final class LocalAPIServer: @unchecked Sendable {
     public func stop() {
         listener?.cancel()
         listener = nil
+        ready.withLock { $0 = false }
         backend = nil
         let open = lock.withLock { held -> [NWConnection] in
             let all = Array(held.values)
